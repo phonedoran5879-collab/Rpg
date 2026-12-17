@@ -73,7 +73,7 @@ socket.on('welcome', w => {
 socket.on('me', m => { const lvUp = me && m.lv > me.lv; trackLoot(m); me = m; updateHUD(); if ($('#invWin').classList.contains('show')) renderInv(); if ($('#questWin').classList.contains('show')) renderQuests(); if (dlgNpc && $('#dlgWin').classList.contains('show') && !shopNpc && dlgMode === 'main') showLine(true); if ($('#skillWin').classList.contains('show')) renderSkills(); skKey = ''; if (shopNpc && shopMode === 'sell') renderShop(); if (G.onMe) G.onMe(); void lvUp; });
 socket.on('state', s => {
   wt = s.wt; const seen = new Set();
-  for (const a of s.P) { const [sid, name, x, y, dir, mv, hp, mhp, lv, lk, wep, adm, atkT, skin, castT, castSk, outlaw, karma] = a; seen.add(sid); if (sid === myId) { if (me) { if (hp < me.hp) myHurt = performance.now(); me.hp = hp; } continue; } let p = players.get(sid); if (!p) { p = { x, y }; players.set(sid, p); } if (p.hp != null && hp < p.hp) p.hurtAt = performance.now(); if (castT && castT !== p.castT) { p.castT = castT; p.castAt = performance.now(); p.castSk = castSk; } Object.assign(p, { sid, name, tx: x, ty: y, dir, mv, hp, mhp, lv, look: lk, wep, adm, skin, outlaw, karma }); if (atkT && atkT !== p.atkT) { p.atkT = atkT; p.swingAt = performance.now(); } }
+  for (const a of s.P) { const [sid, name, x, y, dir, mv, hp, mhp, lv, lk, wep, adm, atkT, skin, castT, castSk, outlaw, karma, pvp] = a; seen.add(sid); if (sid === myId) { if (me) { if (hp < me.hp) myHurt = performance.now(); me.hp = hp; } continue; } let p = players.get(sid); if (!p) { p = { x, y }; players.set(sid, p); } if (p.hp != null && hp < p.hp) p.hurtAt = performance.now(); if (castT && castT !== p.castT) { p.castT = castT; p.castAt = performance.now(); p.castSk = castSk; } Object.assign(p, { sid, name, tx: x, ty: y, dir, mv, hp, mhp, lv, look: lk, wep, adm, skin, outlaw, karma, pvp }); if (atkT && atkT !== p.atkT) { p.atkT = atkT; p.swingAt = performance.now(); } }
   for (const k of players.keys()) if (!seen.has(k)) players.delete(k);
   const ms = new Set(); for (const a of s.M) { const [id, d, x, y, hp, dir, mv, agg, atkS, skS] = a; ms.add(id); let m = mons.get(id); if (!m) { m = { x, y, born: performance.now(), atkS, skS }; mons.set(id, m); } if (atkS && atkS !== m.atkS) m.atkAt = performance.now(); if (skS && skS !== m.skS) m.skAt = performance.now(); Object.assign(m, { id, d, tx: x, ty: y, hp, dir, mv, agg, atkS, skS }); }
   for (const k of mons.keys()) if (!ms.has(k)) mons.delete(k);
@@ -156,6 +156,7 @@ addEventListener('keydown', e => {
   if (e.code === 'KeyE') interact();
   if (e.code === 'KeyI') toggleWin('invWin', renderInv);
   if (e.code === 'KeyQ') toggleWin('questWin', renderQuests);
+  if (e.code === 'KeyP') socket.emit('pvpToggle');
   if (e.code === 'KeyM') { miniMode = (miniMode + 1) % 3; $('#mini').classList.toggle('hidden', miniMode === 0); }
   if (e.code === 'Backquote' && G.toggleAdmin) G.toggleAdmin();
   const SK = { KeyZ: 0, KeyX: 1, KeyC: 2, KeyV: 3 }; if (e.code in SK) castSkill(SK[e.code]);
@@ -227,6 +228,7 @@ function interact() {
     if (!o && !mt) continue; const d = Math.hypot(x + 0.5 - pos.x, y + 0.5 - pos.y); if (d >= bd) continue;
     if (o && ['chest', 'storage', 'stall', 'bed', 'board', 'monument', 'claim', 'rubble'].includes(o.kind)) { bd = d; best = { t: o.kind, i, mt }; }
     else if (mt && mt.text) { bd = d; best = { t: 'sign', text: mt.text }; }
+    else if (o && (o.kind === 'station' || MAP.deco[i] === 'campfire') && Object.values(defs.recipes || {}).some(r => r.st === MAP.deco[i])) { bd = d; best = { t: 'station', st: MAP.deco[i] }; }
   }
   if (!best) return toast('주변에 상호작용할 것이 없어요');
   if (best.t === 'npc') openNpc(best.n);
@@ -237,6 +239,7 @@ function interact() {
   else if (best.t === 'bed') socket.emit('bed', { i: best.i });
   else if (best.t === 'board') { if (best.mt && best.mt.project) openBoard(best.mt.project); else toast('연결된 프로젝트가 없어요'); }
   else if (best.t === 'monument') openChron();
+  else if (best.t === 'station') openCraftAt(best.st);
   else if (best.t === 'claim') openClaim(best.mt && best.mt.claim);
   else if (best.t === 'rubble') { if (confirm('부서진 시설을 고칠까요? (나무 2, 돌 1)')) socket.emit('repair', { i: best.i }); }
 }
@@ -276,13 +279,13 @@ function renderHotbar() {
 }
 const RAR = { common: '일반', uncommon: '고급', rare: '희귀', epic: '영웅', legendary: '전설' };
 const TYPE = { weapon: '무기', armor: '갑옷', helmet: '투구', boots: '신발', accessory: '장신구', consumable: '소모품', material: '재료' };
-const EFF = { heal: '체력 회복', buff_atk: '공격력 버프', buff_spd: '속도 버프', buff_def: '방어력 버프', home: '마을 귀환', exp: '경험치 획득', full: '완전 회복', teleport: '순간이동', summon: '몬스터 소환', box: '랜덤 상자', gold: '골드', skin: '외형 획득' };
+const EFF = { heal: '체력 회복', buff_atk: '공격력 버프', buff_spd: '속도 버프', buff_def: '방어력 버프', home: '마을 귀환', exp: '경험치 획득', full: '완전 회복', teleport: '순간이동', summon: '몬스터 소환', box: '랜덤 상자', gold: '골드', skin: '외형 획득', food: '음식', learn: '레시피 습득', fish: '낚시 (닳지 않음)', mastery: '숙련도', cleanse: '음식 효과 지우기', karma: '선행 점수' };
 function itemTip(id) {
   const it = defs.items[id]; if (!it) return '알 수 없는 아이템';
   const L = [`<b class="c-${it.rarity}">${esc(it.name)}</b> <span class="small">${RAR[it.rarity] || ''} ${TYPE[it.type] || ''}</span>`];
   if (+it.atk) L.push(`⚔️ 공격 ${it.atk > 0 ? '+' : ''}${it.atk}`); if (+it.def) L.push(`🛡️ 방어 ${it.def > 0 ? '+' : ''}${it.def}`); if (+it.hp) L.push(`❤️ 최대체력 +${it.hp}`); if (+it.spd) L.push(`👟 속도 +${it.spd}`);
   if (+it.ranged) L.push('🏹 원거리 공격'); if (+it.cd) L.push(`⏱️ 공격 간격 ${it.cd}ms`);
-  if (it.type === 'consumable') { L.push(`✨ ${EFF[it.effect || 'heal'] || ''}${+it.heal && it.effect !== 'teleport' ? ' ' + it.heal : ''}`); if (it.effect === 'box' && it.box) L.push('<span class="small">' + it.box.map(b => `${esc((defs.items[b.id] || {}).name || '?')} ${Math.round(b.chance * 100)}%`).join(' · ') + '</span>'); }
+  if (it.type === 'consumable') { L.push(`✨ ${EFF[it.effect || 'heal'] || ''}${+it.heal && it.effect !== 'teleport' ? ' ' + it.heal : ''}`); if (it.effect === 'food') { const f = []; if (+it.fAtk) f.push(`공격 +${it.fAtk}`); if (+it.fDef) f.push(`방어 +${it.fDef}`); if (+it.fSpd) f.push(`속도 +${it.fSpd}`); if (+it.fMhp) f.push(`최대체력 +${it.fMhp}`); if (+it.regen) f.push(`초당 체력 +${it.regen}`); L.push(`🍽️ ${f.join(' · ') || '배부름'} <span class="small">(${Math.round(+it.fDur || 60)}초)</span>`); } if (it.effect === 'learn' && it.learn) L.push('<span class="small">📗 ' + it.learn.map(r => esc(((defs.items[((defs.recipes || {})[r] || {}).out] || {}).name) || '?')).join(', ') + (it.learn.every(r => (me.known || []).includes(r)) ? ' (이미 앎)' : '') + '</span>'); if (it.effect === 'box' && it.box) L.push('<span class="small">' + it.box.map(b => `${esc((defs.items[b.id] || {}).name || '?')} ${Math.round(b.chance * 100)}%`).join(' · ') + '</span>'); }
   if (it.desc) L.push(`<i style="color:#cbb8ff">${esc(it.desc)}</i>`); L.push(`<span class="small">가격 ${it.price}G · 판매 ${Math.floor(it.price / 2)}G</span>`);
   return L.join('<br>');
 }
@@ -581,7 +584,7 @@ function drawPlayer(p, now, mine) {
   if (p.dir !== 3) drawW();
   if (wsw && sw && now - sw.t < animDur(wsw) && !(mine && sw.ranged)) { const swi = animSrc(wsw, now - sw.t, false); if (swi) { const [sx, sy] = W2S(p.x + sw.ax * 0.7, p.y - 0.1 + sw.ay * 0.7); const w = TS * 1.6 * (wsw.sc || 1), h = w * (swi.height || swi.naturalHeight) / (swi.width || swi.naturalWidth); ctx.save(); ctx.translate(sx, sy); ctx.rotate(Math.atan2(sw.ay, sw.ax)); ctx.drawImage(swi, -w / 2, -h / 2, w, h); ctx.restore(); } }
   else if (swinging && !(mine && sw.ranged)) { const k = (now - sw.t) / 220; const [sx, sy] = W2S(p.x, p.y - 0.1); const base = Math.atan2(sw.ay, sw.ax); ctx.strokeStyle = `rgba(255,255,255,${0.8 * (1 - k)})`; ctx.lineWidth = TS * 0.12; ctx.beginPath(); ctx.arc(sx, sy, TS * 0.9, base - 0.9, base - 0.9 + 1.8 * Math.min(1, k * 1.6)); ctx.stroke(); }
-  if (r) tags.push(() => { const [sx] = W2S(p.x, 0); const ol = mine ? (me.outlaw || 0) > Date.now() : p.outlaw; const ka = mine ? me.karma : p.karma; const ttl = ol ? '☠' : ka >= 30 ? '[영웅] ' : ka >= 10 ? '[수호자] ' : ka <= -30 ? '[악당] ' : ''; label(`${p.adm ? '👑' : ''}${ttl}${p.name} Lv.${p.lv}`, sx, r.sy - 4 * D, ol ? '#ff4a4a' : mine ? '#ffd45a' : p.adm ? '#ffb23a' : '#ffffff', 9); if (!mine && p.hp < p.mhp) hpBar(sx, r.sy - 2 * D + 2 * D, TS * 0.8, p.hp / p.mhp, '#4ad86a');
+  if (r) tags.push(() => { const [sx] = W2S(p.x, 0); const ol = mine ? (me.outlaw || 0) > Date.now() : p.outlaw; const ka = mine ? me.karma : p.karma; const pv = mine ? me.pvp : p.pvp; const ttl = (pv ? '⚔️' : '') + (ol ? '☠' : ka >= 30 ? '[영웅] ' : ka >= 10 ? '[수호자] ' : ka <= -30 ? '[악당] ' : ''); label(`${p.adm ? '👑' : ''}${ttl}${p.name} Lv.${p.lv}`, sx, r.sy - 4 * D, ol ? '#ff4a4a' : mine ? '#ffd45a' : p.adm ? '#ffb23a' : '#ffffff', 9); if (!mine && p.hp < p.mhp) hpBar(sx, r.sy - 2 * D + 2 * D, TS * 0.8, p.hp / p.mhp, '#4ad86a');
     const b = bubbles.get(p.sid); if (b && b.until > now) { ctx.font = `${11 * D}px Galmuri11, sans-serif`; const tw = Math.min(ctx.measureText(b.text).width, 220 * D); const bx = sx - tw / 2 - 6 * D, by = r.sy - 34 * D; ctx.fillStyle = '#fffffff0'; ctx.fillRect(bx, by, tw + 12 * D, 18 * D); ctx.fillStyle = '#1a1424'; ctx.textAlign = 'center'; ctx.fillText(b.text.length > 30 ? b.text.slice(0, 30) + '…' : b.text, sx, by + 13 * D); } });
 }
 function drawNpc(n, now) {
@@ -645,9 +648,9 @@ setInterval(() => {
   if (id !== curZone) { curZone = id; if (z) { const b = $('#zoneBanner'); b.querySelector('.t').textContent = z.name; b.querySelector('.t').style.color = z.color; b.querySelector('.s').textContent = (z.sub || '') + (z.safe ? ' 🛡️ 안전 구역' : ''); b.style.opacity = 1; clearTimeout(zoneT); zoneT = setTimeout(() => b.style.opacity = 0, 2600); } $('#hZone').textContent = z ? '· ' + z.name : ''; }
   let boss = null, bd = 16; for (const m of mons.values()) { const d = defs.monDefs[m.d]; if (d && +d.boss) { const dd = Math.hypot(m.x - pos.x, m.y - pos.y); if (dd < bd) { bd = dd; boss = m; } } }
   const bb = $('#bossbar'); if (boss) { const d = defs.monDefs[boss.d]; bb.style.display = 'block'; $('#bossName').textContent = '👑 ' + d.name + `  ${boss.hp} / ${d.hp}`; $('#bossI').style.width = clamp(boss.hp / d.hp * 100, 0, 100) + '%'; } else bb.style.display = 'none';
-  updateHUDBuffs();
+  updateHUDBuffs(); pickBgm(boss);
 }, 300);
-function updateHUDBuffs() { if (!me) return; const b = []; const now = Date.now(); if (me.buffs.atk > now) b.push(`💪공격↑ ${Math.ceil((me.buffs.atk - now) / 1000)}s`); if (me.buffs.spd > now) b.push(`💨속도↑ ${Math.ceil((me.buffs.spd - now) / 1000)}s`); if (me.god) b.push('😇무적·벽통과'); if ((me.outlaw || 0) > now) b.push(`☠현상수배 ${Math.ceil((me.outlaw - now) / 60000)}분 · 현상금 ${me.bounty}G`); $('#buffs').textContent = b.join(' '); }
+function updateHUDBuffs() { if (!me) return; const b = []; const now = Date.now(); if (me.buffs.atk > now) b.push(`💪공격↑ ${Math.ceil((me.buffs.atk - now) / 1000)}s`); if (me.buffs.spd > now) b.push(`💨속도↑ ${Math.ceil((me.buffs.spd - now) / 1000)}s`); if (me.god) b.push('😇무적·벽통과'); if (me.pvp && (defs.settings.pvp || 'flag') === 'flag') b.push('⚔️PvP 켜짐'); if (me.food && me.food.until > now) b.push(`🍽️${me.food.name} ${Math.ceil((me.food.until - now) / 1000)}s`); if ((me.outlaw || 0) > now) b.push(`☠현상수배 ${Math.ceil((me.outlaw - now) / 60000)}분 · 현상금 ${me.bounty}G`); $('#buffs').textContent = b.join(' '); }
 
 // 메인 루프
 let lastT = performance.now(), miniT = 0;
@@ -691,22 +694,44 @@ const _onMe = () => { if (G.buildMode) renderBuild(); if ($('#craftWin').classLi
 socket.on('me', () => setTimeout(_onMe, 0));
 // 제작
 let craftTab = 'all';
-const CT = [['all', '전체'], ['build', '🏗️ 건축'], ['gear', '⚔️ 장비'], ['use', '🧪 소모품'], ['etc', '📦 기타']];
+const CATS0 = [{ id: 'craft', name: '제작', icon: '🔨' }, { id: 'cook', name: '요리', icon: '🍳' }, { id: 'smith', name: '대장', icon: '⚒️' }, { id: 'alchemy', name: '연금술', icon: '⚗️' }, { id: 'tailor', name: '재봉', icon: '🧵' }, { id: 'build', name: '건축', icon: '🏗️' }];
+function craftCats() { const c = (defs.settings.cats && defs.settings.cats.length) ? defs.settings.cats : CATS0; const used = new Set(Object.values(defs.recipes || {}).map(r => r.cat || 'craft')); return c.filter(x => used.has(x.id)).concat([...used].filter(u => !c.some(x => x.id === u)).map(u => ({ id: u, name: u, icon: '📦' }))); }
+G.craftCats = () => (defs.settings.cats && defs.settings.cats.length) ? defs.settings.cats : CATS0;
+const mLvC = c => Math.floor(Math.sqrt((((me.mastery || {})[c || 'craft']) || 0) / 10));
+function stName(st) { return (BO[st] || {}).n || ((defs.objDefs || {})[st] || {}).n || st; }
 function nearStation(st) { if (!st) return true; const tx = Math.floor(pos.x), ty = Math.floor(pos.y); for (let y = ty - 3; y <= ty + 3; y++) for (let x = tx - 3; x <= tx + 3; x++) if (x >= 0 && y >= 0 && x < MAP.W && y < MAP.H && MAP.deco[y * MAP.W + x] === st) return true; return false; }
+function openCraftAt(st) { const r = Object.values(defs.recipes || {}).find(r => r.st === st); craftTab = r ? '@' + st : craftTab; const w = $('#craftWin'); w.classList.add('show'); renderCraft(); }
+G.openCraftAt = openCraftAt;
 function renderCraft() {
-  const tabs = $('#craftTabs'); tabs.innerHTML = ''; for (const [k, n] of CT) { const b = document.createElement('button'); b.textContent = n; if (k === craftTab) b.className = 'on'; b.onclick = () => { craftTab = k; renderCraft(); }; tabs.appendChild(b); }
+  const tabs = $('#craftTabs'); tabs.innerHTML = ''; const cs = craftCats();
+  const T = [['all', '전체'], ['can', '⭐ 지금 가능'], ...cs.map(c => [c.id, `${c.icon || ''} ${c.name} <span class="small">Lv.${mLvC(c.id)}</span>`])];
+  if (craftTab.startsWith('@')) T.splice(2, 0, [craftTab, '📍 ' + esc(stName(craftTab.slice(1)))]);
+  for (const [k, n] of T) { const b = document.createElement('button'); b.innerHTML = n; if (k === craftTab) b.className = 'on'; b.onclick = () => { craftTab = k; renderCraft(); }; tabs.appendChild(b); }
   const el = $('#craftList'); el.innerHTML = ''; const cnt = id => me.inv.filter(e => e.id === id).reduce((a, e) => a + e.n, 0);
-  const cat = it => it.type === 'block' || it.type === 'seed' ? 'build' : ['weapon', 'armor', 'helmet', 'boots', 'accessory'].includes(it.type) ? 'gear' : it.type === 'consumable' ? 'use' : 'etc';
-  const SN = { workbench: '작업대', anvil: '모루', campfire: '모닥불' };
-  const list = Object.values(defs.recipes || {}).filter(r => defs.items[r.out] && (craftTab === 'all' || cat(defs.items[r.out]) === craftTab));
-  list.sort((a, b) => (b.ins.every(x => cnt(x.id) >= x.n) ? 1 : 0) - (a.ins.every(x => cnt(x.id) >= x.n) ? 1 : 0));
-  for (const r of list) { const it = defs.items[r.out]; const can = r.ins.every(x => cnt(x.id) >= x.n); const st = nearStation(r.st);
-    const row = document.createElement('div'); row.className = 'rc'; row.appendChild(itemIcon(r.out)); tipOn(row.firstChild, r.out);
-    row.insertAdjacentHTML('beforeend', `<div class="ins"><span class="c-${it.rarity}" style="font-size:13px">${esc(it.name)}${r.n > 1 ? ' ×' + r.n : ''}</span>${r.st ? ` <span style="color:${st ? '#7ee787' : '#ffb23a'}">[${SN[r.st] || r.st}${st ? ' ✓' : ' 필요'}]</span>` : ''}<br>${r.ins.map(x => `<b class="${cnt(x.id) >= x.n ? '' : 'no'}">${esc((defs.items[x.id] || {}).name || '?')} ${cnt(x.id)}/${x.n}</b>`).join(' · ')}</div>`);
-    const b1 = document.createElement('button'); b1.textContent = '제작'; b1.disabled = !can || !st; b1.onclick = () => socket.emit('craft', { id: r.id, times: 1 }); row.appendChild(b1);
-    const b5 = document.createElement('button'); b5.textContent = '×5'; b5.disabled = !can || !st; b5.onclick = () => socket.emit('craft', { id: r.id, times: 5 }); row.appendChild(b5); el.appendChild(row); }
-  if (!list.length) el.innerHTML = '<div class="small">제작법이 없어요</div>';
+  const known = new Set(me.known || []);
+  if (me.crafting) { el.insertAdjacentHTML('beforeend', `<div class="rc" style="background:#2a3a2a">⏳ <b>${esc(me.crafting.name)}</b> 만드는 중… <button id="ccStop">그만</button></div>`); $('#ccStop').onclick = () => socket.emit('craftCancel'); }
+  const list = Object.values(defs.recipes || {}).filter(r => { if (!defs.items[r.out]) return false; if (r.hidden && r.learn && !known.has(r.id) && !me.admin) return false;
+    const can = r.ins.every(x => cnt(x.id) >= x.n) && nearStation(r.st);
+    if (craftTab === 'all') return true; if (craftTab === 'can') return can; if (craftTab.startsWith('@')) return r.st === craftTab.slice(1); return (r.cat || 'craft') === craftTab; });
+  list.sort((a, b) => ((b.ins.every(x => cnt(x.id) >= x.n) && nearStation(b.st)) ? 1 : 0) - ((a.ins.every(x => cnt(x.id) >= x.n) && nearStation(a.st)) ? 1 : 0));
+  if (!craftTab.startsWith('@') && craftTab !== 'all' && craftTab !== 'can') { const c = craftCats().find(c => c.id === craftTab); const ex = ((me.mastery || {})[craftTab]) || 0, lv = mLvC(craftTab), nx = (lv + 1) * (lv + 1) * 10, pv = lv * lv * 10; el.insertAdjacentHTML('beforeend', `<div class="small" style="margin:4px 0 8px">🎓 ${esc(c ? c.name : craftTab)} 숙련도 Lv.${lv} — 성공률 +${lv}%, 대성공 +${(lv * 0.5).toFixed(1)}% <div class="bar" style="height:5px;background:#222;border-radius:3px;margin-top:3px"><div style="height:100%;width:${Math.min(100, (ex - pv) / (nx - pv) * 100)}%;background:#9fe2ff;border-radius:3px"></div></div></div>`); }
+  for (const r of list) { const it = defs.items[r.out]; const lock = r.learn && !known.has(r.id) && !me.admin; const lvl = (+r.lv || 0) > me.lv || (+r.mlv && mLvC(r.cat) < +r.mlv); const st = nearStation(r.st); const can = r.ins.every(x => cnt(x.id) >= x.n);
+    const ml = mLvC(r.cat); const ch = Math.min(100, (+r.chance || 100) + ml); const info = [];
+    if (+r.time) info.push(`⏱️${r.time}초`); if (ch < 100) info.push(`🎲성공 ${ch}%`); if (+r.great || ml) info.push(`🌟대성공 ${((+r.great || 0) + ml * 0.5).toFixed(0)}%`); if (+r.lv) info.push(`Lv.${r.lv}`); if (+r.mlv) info.push(`숙련 ${r.mlv}`); if (+r.exp) info.push(`✨${r.exp}exp`);
+    if ((r.extra || []).length) info.push('➕' + r.extra.map(x => `${esc((defs.items[x.id] || {}).name || '?')}${x.chance < 100 ? ' ' + x.chance + '%' : ''}`).join(', '));
+    const row = document.createElement('div'); row.className = 'rc'; if (lock) row.style.opacity = 0.55; row.appendChild(itemIcon(r.out)); tipOn(row.firstChild, r.out);
+    row.insertAdjacentHTML('beforeend', `<div class="ins"><span class="c-${it.rarity}" style="font-size:13px">${lock ? '🔒 ' : ''}${esc(it.name)}${r.n > 1 ? ' ×' + r.n : ''}</span>${r.st ? ` <span style="color:${st ? '#7ee787' : '#ffb23a'}">[${esc(stName(r.st))}${st ? ' ✓' : ' 필요'}]</span>` : ''}${lock ? ' <span style="color:#ffb23a">레시피 책 필요</span>' : ''}<br>${r.ins.map(x => `<b class="${cnt(x.id) >= x.n ? '' : 'no'}">${esc((defs.items[x.id] || {}).name || '?')} ${cnt(x.id)}/${x.n}</b>`).join(' · ')}${info.length ? `<br><span class="small" style="color:${lvl ? '#ff9a9a' : '#aab'}">${info.join(' · ')}</span>` : ''}${r.desc ? `<br><i class="small" style="color:#cbb8ff">${esc(r.desc)}</i>` : ''}</div>`);
+    const dis = !can || !st || lock || lvl || !!me.crafting;
+    for (const t of [1, 5]) { const b = document.createElement('button'); b.textContent = t === 1 ? (r.cat === 'cook' ? '요리' : '제작') : '×5'; b.disabled = dis; b.onclick = () => socket.emit('craft', { id: r.id, times: t }); row.appendChild(b); }
+    el.appendChild(row); }
+  if (!list.length) el.insertAdjacentHTML('beforeend', '<div class="small">제작법이 없어요</div>');
 }
+// 진행 막대 (제작·낚시)
+function drawCastBar(now) {
+  const c = me && (me.crafting || me.fishing); const el = $('#castBar'); if (!el) return; if (!c) { el.style.display = 'none'; return; }
+  const k = Math.max(0, Math.min(1, (Date.now() - c.t0) / (c.t1 - c.t0))); el.style.display = 'block'; el.querySelector('.t').textContent = me.crafting ? '🔨 ' + me.crafting.name : '🎣 입질을 기다리는 중…'; el.querySelector('.i').style.width = (k * 100) + '%';
+}
+setInterval(drawCastBar, 80);
 // 보관함
 let stoI = -1;
 function renderStorage(d) {
@@ -789,3 +814,21 @@ function lootGain(id, n) {
   lootT = setTimeout(() => { const parts = []; for (const [k, v] of lootBatch) parts.push(k === '$gold' ? `💰 ${v}G` : `${(defs.items[k] || {}).name || '?'} ×${v}`); lootBatch.clear(); const d = document.createElement('div'); d.className = 'loot'; d.textContent = '🎁 획득: ' + parts.join(', '); const log = $('#log'); log.appendChild(d); while (log.children.length > 80) log.firstChild.remove(); log.scrollTop = 1e9; }, 700);
 }
 function fadeLoot(el) { el.classList.add('out'); setTimeout(() => el.remove(), 500); }
+
+// ===== 배경음악 =====
+function pickBgm(boss) {
+  if (!me || typeof BGM === 'undefined') return; const S = defs.settings || {}; const z = zoneAt(pos.x, pos.y); let k;
+  if (boss) k = S.bgmBoss || 'gen:boss';
+  else if (defs.world && defs.world.inv) k = S.bgmInvasion || 'gen:battle';
+  else if (z && z.bgm) k = z.bgm;
+  else if (z && z.safe) k = S.bgmVillage || 'gen:village';
+  else if (darkness() > 0.4) k = S.bgmNight || 'gen:night';
+  else k = S.bgmDay || 'gen:field';
+  if (k !== 'none' && !k.startsWith('gen:') && !(defs.music || {})[k]) k = 'gen:field';
+  BGM.play(k);
+}
+function bgmBtn() { const b = $('#bMusic'); if (b) b.textContent = BGM.muted ? '🔇' : '🔊'; }
+if ($('#bMusic')) { bgmBtn(); $('#bMusic').onclick = () => { BGM.unlock(); BGM.toggleMute(); bgmBtn(); }; }
+if ($('#bgmVol')) { $('#bgmVol').value = Math.round(BGM.vol * 100); $('#bgmVol').oninput = e => { BGM.unlock(); BGM.setVolume(e.target.value / 100); if (BGM.muted) { BGM.toggleMute(); bgmBtn(); } }; }
+if ($('#bPvp')) $('#bPvp').onclick = () => socket.emit('pvpToggle');
+document.addEventListener('pointerdown', () => { if (typeof BGM !== 'undefined') BGM.unlock(); }, { once: true });

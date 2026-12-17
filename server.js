@@ -18,6 +18,7 @@ const WORLD_FILE = path.join(DATA_DIR, 'world.json');
 const app = express();
 app.use(express.static(path.join(__dirname, 'public')));
 app.get('/health', (q, r) => r.send('ok'));
+app.get('/music/:id', (q, r) => { const d = world && world.musicData && world.musicData[q.params.id]; if (!d) return r.status(404).end(); const m = /^data:(audio\/[a-z0-9.+-]+);base64,(.*)$/is.exec(d); if (!m) return r.status(404).end(); r.set('Content-Type', m[1]); r.set('Cache-Control', 'public, max-age=86400'); r.send(Buffer.from(m[2], 'base64')); });
 const server = http.createServer(app);
 const io = new Server(server, { maxHttpBufferSize: 25e6 });
 
@@ -45,6 +46,7 @@ const BO = {
   stump: { n: '그루터기', solid: 1 }, storage: { n: '보관함', solid: 1, kind: 'storage' }, stall: { n: '노점', solid: 1, kind: 'stall' },
   flag: { n: '영토 깃발', solid: 1, kind: 'claim' }, board: { n: '공동 프로젝트 게시판', solid: 1, kind: 'board' }, monument: { n: '세계의 비석', solid: 1, light: 1, kind: 'monument' },
   anvil: { n: '모루', solid: 1, kind: 'station' }, workbench: { n: '작업대', solid: 1, kind: 'station' },
+  pot: { n: '요리솥', solid: 1, light: 1, kind: 'station' }, furnace: { n: '용광로', solid: 1, light: 2, kind: 'station' }, alchemy: { n: '연금술대', solid: 1, light: 1, kind: 'station' }, loom: { n: '베틀', solid: 1, kind: 'station' },
   wwall: { n: '나무 벽', solid: 1 }, swall: { n: '돌 벽', solid: 1 }, rubble: { n: '잔해', solid: 1, kind: 'rubble' },
   crop1: { n: '새싹', kind: 'crop' }, crop2: { n: '자라는 작물', kind: 'crop' }, crop3: { n: '다 익은 작물', kind: 'crop' },
 };
@@ -55,7 +57,7 @@ const HARVEST = {
   stump: { hits: 2, drops: [['it_wood', 1, 1]], to: '', regrow: 0 }, rock: { hits: 5, drops: [['it_stone', 2, 3], ['it_iron', 1, 1, 0.3]], to: '', regrow: 180 },
   crystal: { hits: 6, drops: [['it_gem', 1, 1], ['it_stone', 1, 2]], to: '', regrow: 600 }, bush: { hits: 2, drops: [['it_berry', 1, 3]], to: '', regrow: 60 },
   tallgrass: { hits: 1, drops: [['it_herb', 1, 1, 0.5], ['it_seed', 1, 1, 0.35]], to: '', regrow: 45 }, flowers: { hits: 1, drops: [['it_herb', 1, 1, 0.4]], to: '', regrow: 60 },
-  mushroom: { hits: 1, drops: [['it_herb', 1, 1]], to: '', regrow: 90 }, cactus: { hits: 2, drops: [['it_herb', 1, 1, 0.6]], to: '', regrow: 120 },
+  mushroom: { hits: 1, drops: [['it_shroom', 1, 2], ['it_herb', 1, 1, 0.4]], to: '', regrow: 90 }, cactus: { hits: 2, drops: [['it_herb', 1, 1, 0.6]], to: '', regrow: 120 },
 };
 const ITEM_TYPES = ['weapon', 'armor', 'helmet', 'boots', 'accessory', 'consumable', 'material', 'skillbook', 'block', 'seed'];
 // 애니메이션 슬롯 (각 슬롯 = 업로드한 프레임 이미지 배열)
@@ -267,7 +269,7 @@ function seedMMO(w) {
 
 function defaultWorld(seed = 1234) {
   const w = { ver: 1, W: 160, H: 120, ground: [], deco: [], meta: {}, tileDefs: {}, objDefs: {}, monDefs: {}, items: {}, npcs: {}, spawns: {}, zones: {}, skills: {}, skins: {}, recipes: {}, projects: {}, objOver: {}, tileOver: {}, claims: {}, built: {}, crops: {}, regrow: [], market: {}, eco: {}, chron: [], firsts: {}, ruins: [], state: { threat: 20, inv: null, buff: null, looted: 0 },
-    settings: { spawnX: 80, spawnY: 61, weather: 'clear', time: 'cycle', dayLen: 12, expMul: 1, dropMul: 1, goldMul: 1, motd: '행복한 픽셀 월드에 오신 걸 환영해요!', worldName: '픽셀 크래프트 월드' }, players: {} };
+    settings: { pvp: 'flag', respawnMul: 0.7, spawnX: 80, spawnY: 61, weather: 'clear', time: 'cycle', dayLen: 12, expMul: 1, dropMul: 1, goldMul: 1, motd: '행복한 픽셀 월드에 오신 걸 환영해요!', worldName: '픽셀 크래프트 월드' }, players: {} };
   generate(w, seed); seedContent(w); seedSkills(w); seedMMO(w); return w;
 }
 
@@ -303,8 +305,59 @@ function seedQuests(w) {
   add('np_guard', { id: 'q_golem', title: '골렘의 전설', text: '레벨 5가 되면 동쪽 산의 고대 골렘을 쓰러뜨려 다오.', req: { lv: 5, after: '' }, objs: [{ type: 'level', lv: 5, n: 1 }, { type: 'kill', mon: 'mo_golem', n: 1 }], rewards: { items: [{ id: 'it_gem', n: 3 }], gold: 500, exp: 400, karma: 5, skill: 'sk_quake', skin: '' } });
   w.ver = 4;
 }
+function seedV5(w) {
+  const I = (id, o) => { if (!w.items[id]) w.items[id] = Object.assign({ id, atk: 0, def: 0, hp: 0, spd: 0, heal: 0, price: 5, rarity: 'common', desc: '', effect: '', ranged: 0, cd: 0, anims: {} }, o); };
+  const B = (id, name, place, price, desc = '', hits = 3) => I(id, { name, img: 'o:' + place, type: 'block', place, price, desc, hits });
+  I('it_rawmeat', { name: '날고기', img: 'b:meat', type: 'material', price: 6, desc: '굽거나 끓이면 훨씬 맛있어요' });
+  I('it_shroom', { name: '버섯', img: 'b:mushroom', type: 'material', price: 4 });
+  I('it_fish', { name: '생선', img: 'b:fish', type: 'material', price: 8 });
+  I('it_salmon', { name: '연어', img: 'b:fish', type: 'material', price: 20, rarity: 'uncommon' });
+  I('it_goldfish', { name: '황금 잉어', img: 'b:fish', type: 'material', price: 250, rarity: 'epic', desc: '밤에만 아주 드물게 잡혀요' });
+  I('it_boot', { name: '낡은 장화', img: 'b:boots', type: 'material', price: 1, desc: '꽝…' });
+  I('it_bottle', { name: '빈 병', img: 'b:potion_b', type: 'material', price: 3 });
+  I('it_cloth', { name: '천', img: 'b:scroll', type: 'material', price: 15 });
+  I('it_ingot', { name: '철 주괴', img: 'b:ore', type: 'material', price: 40, rarity: 'uncommon' });
+  I('it_rod', { name: '낚싯대', img: 'b:staff', type: 'consumable', effect: 'fish', rodPow: 1, price: 40, desc: '물가에서 사용하면 낚시를 해요 (닳지 않아요)' });
+  I('it_rod2', { name: '고급 낚싯대', img: 'b:spear', type: 'consumable', effect: 'fish', rodPow: 2, price: 300, rarity: 'rare', desc: '두 배 빨리 낚여요' });
+  const F = (id, name, img, heal, o) => I(id, Object.assign({ name, img, type: 'consumable', effect: 'food', heal, fDur: 120 }, o));
+  F('it_steak', '스테이크', 'b:meat', 40, { fAtk: 4, fDur: 180, price: 25, desc: '공격력 +4 (3분)' });
+  F('it_grillfish', '생선 구이', 'b:fish', 35, { regen: 1, fDur: 120, price: 20, desc: '초당 체력 +1 (2분)' });
+  F('it_stew', '생선 스튜', 'b:potion_r', 60, { regen: 2, fDef: 3, fDur: 240, price: 60, rarity: 'uncommon', desc: '초당 체력 +2, 방어 +3 (4분)' });
+  F('it_soup', '버섯 수프', 'b:potion_g', 30, { fMhp: 30, fDur: 300, price: 30, desc: '최대 체력 +30 (5분)' });
+  F('it_pie', '베리 파이', 'b:bread', 50, { fSpd: 0.8, fDur: 180, price: 40, desc: '이동속도 ↑ (3분)' });
+  F('it_feast', '용사의 만찬', 'b:crown', 200, { fAtk: 10, fDef: 8, fMhp: 80, regen: 3, fDur: 600, price: 400, rarity: 'epic', desc: '모든 능력치 크게 ↑ (10분)' });
+  I('it_elixir', { name: '엘릭서', img: 'b:potion_p', type: 'consumable', effect: 'full', price: 200, rarity: 'rare', desc: '체력을 모두 회복' });
+  I('it_cleanse', { name: '해독제', img: 'b:potion_b', type: 'consumable', effect: 'cleanse', heal: 10, price: 25, desc: '음식 효과를 지워요' });
+  I('it_silkarmor', { name: '천 갑옷', img: 'b:armor_leather', type: 'armor', def: 6, spd: 0.4, price: 120, rarity: 'uncommon' });
+  B('it_b_pot', '요리솥', 'pot', 40, '요리 제작대'); B('it_b_furnace', '용광로', 'furnace', 90, '제련 제작대', 6); B('it_b_alchemy', '연금술대', 'alchemy', 90, '연금술 제작대'); B('it_b_loom', '베틀', 'loom', 50, '재봉 제작대');
+  const RC = (id, out, ins, st, cat, o = {}) => { if (!w.recipes[id]) w.recipes[id] = Object.assign({ id, out, n: 1, ins: ins.map(([i, k]) => ({ id: i, n: k })), st, cat, time: 0, chance: 100, great: 0, lv: 0, mlv: 0, exp: 0, mexp: 5, learn: 0, keepFail: 0, extra: [] }, o); };
+  RC('rc_pot', 'it_b_pot', [['it_iron', 2], ['it_stone', 3]], 'workbench', 'build'); RC('rc_furnace', 'it_b_furnace', [['it_stone', 20], ['it_iron', 2]], 'workbench', 'build');
+  RC('rc_alchemy', 'it_b_alchemy', [['it_wood', 8], ['it_gem', 1], ['it_herb', 5]], 'workbench', 'build'); RC('rc_loom', 'it_b_loom', [['it_wood', 10]], 'workbench', 'build');
+  RC('rc_rod', 'it_rod', [['it_wood', 3], ['it_fur', 1]], 'workbench', 'craft');
+  RC('rc_steak', 'it_steak', [['it_rawmeat', 1]], 'campfire', 'cook', { time: 2, great: 10, exp: 2 });
+  RC('rc_grillfish', 'it_grillfish', [['it_fish', 1]], 'campfire', 'cook', { time: 2, great: 10, exp: 2 });
+  RC('rc_stew', 'it_stew', [['it_fish', 2], ['it_shroom', 1], ['it_herb', 1]], 'pot', 'cook', { time: 4, great: 8, exp: 6, mexp: 8 });
+  RC('rc_soup', 'it_soup', [['it_shroom', 3], ['it_herb', 1]], 'pot', 'cook', { time: 3, great: 8, exp: 4 });
+  RC('rc_pie', 'it_pie', [['it_wheat', 2], ['it_berry', 4]], 'pot', 'cook', { time: 4, great: 8, exp: 5 });
+  RC('rc_feast', 'it_feast', [['it_steak', 2], ['it_stew', 1], ['it_pie', 1], ['it_goldfish', 1]], 'pot', 'cook', { time: 10, chance: 70, mlv: 3, exp: 120, mexp: 40, learn: 1 });
+  RC('rc_ingot', 'it_ingot', [['it_iron', 2]], 'furnace', 'smith', { time: 3, exp: 3, extra: [{ id: 'it_stone', n: 1, chance: 30 }] });
+  RC('rc_bottle', 'it_bottle', [['it_stone', 2]], 'furnace', 'smith', { n: 2, time: 2 });
+  RC('rc_elixir', 'it_elixir', [['it_bottle', 1], ['it_gem', 1], ['it_herb', 4]], 'alchemy', 'alchemy', { time: 6, chance: 60, keepFail: 1, exp: 30, mexp: 15 });
+  RC('rc_cleanse', 'it_cleanse', [['it_bottle', 1], ['it_herb', 2]], 'alchemy', 'alchemy', { time: 2, chance: 90 });
+  RC('rc_cloth', 'it_cloth', [['it_fur', 2]], 'loom', 'tailor', { time: 3 });
+  RC('rc_silkarmor', 'it_silkarmor', [['it_cloth', 5], ['it_ingot', 1]], 'loom', 'tailor', { time: 6, chance: 85, mlv: 1, exp: 25 });
+  I('it_book_feast', { name: '요리책: 용사의 만찬', img: 'b:book', type: 'consumable', effect: 'learn', learn: ['rc_feast'], price: 500, rarity: 'rare', desc: '읽으면 [용사의 만찬] 레시피를 배워요' });
+  if (w.monDefs.mo_wolf) { const d = w.monDefs.mo_wolf; d.drops = d.drops || []; if (!d.drops.some(x => x.item === 'it_rawmeat')) d.drops.push({ item: 'it_rawmeat', chance: 0.6 }); }
+  if (w.npcs.np_merchant) { const sh = w.npcs.np_merchant.shop = w.npcs.np_merchant.shop || []; for (const x of ['it_rod', 'it_book_feast', 'it_bottle']) if (!sh.includes(x)) sh.push(x); }
+  w.settings.fishTable = w.settings.fishTable || [{ id: 'it_fish', n: 1, chance: 60, lv: 0, night: 0 }, { id: 'it_salmon', n: 1, chance: 18, lv: 3, night: 0 }, { id: 'it_boot', n: 1, chance: 15, lv: 0, night: 0 }, { id: 'it_goldfish', n: 1, chance: 2, lv: 0, night: 1 }, { id: 'it_gem', n: 1, chance: 1, lv: 5, night: 0 }];
+  for (const r of Object.values(w.recipes)) { if (!r.cat) r.cat = /^it_b_/.test(r.out) ? 'build' : r.st === 'campfire' ? 'cook' : r.st === 'anvil' ? 'smith' : 'craft'; }
+  const sx = w.settings.spawnX, sy = w.settings.spawnY - 1; const put = (x, y, o) => { const i = y * w.W + x; if (x < 0 || y < 0 || x >= w.W || y >= w.H || w.deco[i]) return; w.deco[i] = o; };
+  put(sx + 11, sy - 1, 'furnace'); put(sx - 4, sy - 2, 'pot'); put(sx + 8, sy + 3, 'alchemy'); put(sx - 6, sy - 2, 'loom');
+  if (w.settings.pvp === 'off') w.settings.pvp = 'flag';
+  w.ver = 5;
+}
 function normalizeWorld(w) {
-  for (const k of ['meta', 'tileDefs', 'objDefs', 'monDefs', 'items', 'npcs', 'spawns', 'zones', 'players', 'skills', 'skins', 'recipes', 'projects', 'claims', 'built', 'crops', 'market', 'eco', 'firsts', 'objOver', 'tileOver']) w[k] = w[k] || {};
+  for (const k of ['meta', 'tileDefs', 'objDefs', 'monDefs', 'items', 'npcs', 'spawns', 'zones', 'players', 'skills', 'skins', 'recipes', 'projects', 'claims', 'built', 'crops', 'market', 'eco', 'firsts', 'objOver', 'tileOver', 'music', 'musicData']) w[k] = w[k] || {};
   for (const k of ['regrow', 'chron', 'ruins']) w[k] = w[k] || [];
   w.state = w.state || { threat: 20, inv: null, buff: null, looted: 0 }; w.state.inv = null;
   if ((w.ver || 1) < 2) seedSkills(w);
@@ -312,6 +365,8 @@ function normalizeWorld(w) {
   for (const n of Object.values(w.npcs)) migrateNpcQuest(n);
   for (const p of Object.values(w.players)) { p.quests = p.quests || {}; for (const [k, v] of Object.entries(p.quests)) if (w.npcs[k] && v && v.n !== undefined) { p.quests[k + '_q'] = { k: [v.n], done: !!v.done }; delete p.quests[k]; } }
   if ((w.ver || 1) < 4) seedQuests(w);
+  if ((w.ver || 1) < 5) seedV5(w);
+  if (!w.settings.pvp) w.settings.pvp = 'flag'; if (w.settings.respawnMul == null) w.settings.respawnMul = 0.7;
   return w;
 }
 let world;
@@ -369,11 +424,12 @@ function stats(s) {
   if (s.buffs.atk > now) atk = Math.round(atk * 1.4) + 4;
   if (s.buffs.spd > now) spd += 2;
   if (s.buffs.def > now) def = Math.round(def * 1.5) + 5;
+  const fd = s.food; if (fd && fd.until > now) { atk += fd.atk || 0; def += fd.def || 0; spd += fd.spd || 0; mhp += fd.mhp || 0; }
   return { atk, def, mhp, spd: clamp(spd, 2, 12), ranged, cd };
 }
 function meData(s) {
   const p = s.p; const st = stats(s); s.st = st;
-  return { name: p.name, x: s.x, y: s.y, lv: p.lv, exp: p.exp, need: needExp(p.lv), hp: p.hp, gold: p.gold, inv: p.inv, eq: p.eq, quests: p.quests, opened: p.opened, look: p.look, st, admin: s.admin, god: s.god, buffs: s.buffs, skills: p.skills, skin: p.skin, cds: s.cds, karma: p.karma || 0, outlaw: p.outlaw || 0, bounty: p.bounty || 0, home: p.home || null, kills: p.kills || 0, contrib: p.contrib || 0, key: s.key };
+  return { name: p.name, x: s.x, y: s.y, lv: p.lv, exp: p.exp, need: needExp(p.lv), hp: p.hp, gold: p.gold, inv: p.inv, eq: p.eq, quests: p.quests, opened: p.opened, look: p.look, st, admin: s.admin, god: s.god, buffs: s.buffs, skills: p.skills, skin: p.skin, cds: s.cds, karma: p.karma || 0, pvp: p.pvp ? 1 : 0, mastery: p.mastery || {}, known: p.known || [], food: s.food && s.food.until > Date.now() ? s.food : null, crafting: s.crafting ? { name: s.crafting.name, t0: s.crafting.t0, t1: s.crafting.t1 } : null, fishing: s.fishing ? { t0: s.fishing.t0, t1: s.fishing.t1 } : null, outlaw: p.outlaw || 0, bounty: p.bounty || 0, home: p.home || null, kills: p.kills || 0, contrib: p.contrib || 0, key: s.key };
 }
 function pushMe(s) { const so = io.sockets.sockets.get(s.sid); if (so) so.emit('me', meData(s)); }
 function toast(s, msg, color) { const so = io.sockets.sockets.get(s.sid); if (so) so.emit('toast', { msg, color }); }
@@ -420,7 +476,8 @@ function randFree(cx, cy, r) {
 function dropItem(id, n, x, y) { const p = randFree(x, y, 0.7) || { x, y }; const d = { id: dropSeq++, item: id, n, x: p.x, y: p.y, t: Date.now() }; drops.set(d.id, d); }
 function killMonster(m, s) {
   const d = world.monDefs[m.d]; mons.delete(m.id);
-  if (m.sp && world.spawns[m.sp]) spawnTimers[m.sp] = Math.max(spawnTimers[m.sp] || 0, Date.now() + (+world.spawns[m.sp].respawn || 15) * 1000);
+  if (m.sp && world.spawns[m.sp]) spawnTimers[m.sp] = Math.max(spawnTimers[m.sp] || 0, Date.now() + (+world.spawns[m.sp].respawn || 15) * 1000 * respawnMul());
+  if (m.zs && world.zones[m.zs]) { const k = 'z:' + m.zs; spawnTimers[k] = Math.max(spawnTimers[k] || 0, Date.now() + (+((world.zones[m.zs].spawnTable || {}).respawn) || 12) * 1000 * respawnMul()); }
   fx({ t: 'die', x: m.x, y: m.y, size: d ? d.size : 1, d: m.d, dir: m.dir });
   if (m.inv && world.state.inv) { world.state.inv.killed++; if (s) world.state.inv.parts[s.key] = (world.state.inv.parts[s.key] || 0) + 1; }
   if (!d || !s) return;
@@ -520,12 +577,23 @@ function tick() {
   projs = projs.filter(p => {
     p.life -= dt; if (p.life <= 0) return false;
     p.x += p.vx * dt; p.y += p.vy * dt;
+    // 지팡이·활 같은 원거리 무기로도 나무·돌·풀 등을 채집 (지은 건물은 제외)
+    if (p.gather && p.own !== 'm') { const tx = Math.floor(p.x), ty = Math.floor(p.y); if (tx >= 0 && ty >= 0 && tx < world.W && ty < world.H) { const i = ty * world.W + tx; if (i !== p.lastI) { p.lastI = i; if (world.deco[i] && !world.built[i]) { const sh = sessions.get(p.own); if (sh && hitObject(sh, i)) return false; } } } }
     if (solidAt(Math.floor(p.x), Math.floor(p.y))) { const t = tileDef(world.ground[Math.floor(p.y) * world.W + Math.floor(p.x)]); if (!(t && (t === BT.water || t === BT.deep))) return false; }
     const pr = p.r || 0;
     if (p.own === 'm') { for (const s of plist) if (Math.hypot(s.x - p.x, s.y - p.y) < 0.55 + pr) { if (p.hit && p.hit.has(s.sid)) continue; hurtPlayer(s, p.dmg, p.src); if (!p.pierce) return false; (p.hit = p.hit || new Set()).add(s.sid); } }
     else { const s = sessions.get(p.own); if (s) for (const v of plist) { if (v !== s && Math.hypot(v.x - p.x, v.y - p.y) < 0.5 + pr && canPvp(s, v)) { hurtPlayer(v, p.dmg, s.p.name, s); if (!p.pierce) return false; } } for (const m of [...mons.values()]) { const d = world.monDefs[m.d]; if (Math.hypot(m.x - p.x, m.y - p.y) < 0.45 + pr + (d ? (+d.size || 1) * 0.3 : 0.3)) { if (p.hit && p.hit.has(m.id)) continue; if (s) hitMonster(m, s, p.dmg, p.crit, p.sk); if (!p.pierce) return false; (p.hit = p.hit || new Set()).add(m.id); } } }
     return true;
   });
+  // 구역 리젠 표 (구역마다 몬스터별 확률)
+  for (const z of Object.values(world.zones)) {
+    const T = z.spawnTable; if (!T || !T.list || !T.list.length || !(+T.max > 0)) continue; const key = 'z:' + z.id; let c = 0; for (const m of mons.values()) if (m.zs === z.id) c++;
+    if (c >= +T.max || now < (spawnTimers[key] || 0)) continue;
+    const L = T.list.filter(e => world.monDefs[e.mon] && +e.chance > 0); const tot = L.reduce((a, e) => a + +e.chance, 0); if (!tot) continue;
+    let r = Math.random() * tot, pick = L[0]; for (const e of L) { r -= +e.chance; if (r <= 0) { pick = e; break; } }
+    for (let k = 0; k < 12; k++) { const x = z.x + Math.random() * z.w, y = z.y + Math.random() * z.h; if (!blocked(x, y)) { const m = spawnMonster(pick.mon, x, y, null); if (m) { m.zs = z.id; m.hx = x; m.hy = y; } break; } }
+    spawnTimers[key] = now + 500;
+  }
   // 스폰
   for (const sp of Object.values(world.spawns)) {
     if (!world.monDefs[sp.mon]) continue; let c = 0; for (const m of mons.values()) if (m.sp === sp.id) c++;
@@ -546,6 +614,8 @@ function slowTick() {
     const st = s.st || stats(s); const tx = Math.floor(s.x), ty = Math.floor(s.y); if (tx < 0 || ty < 0 || tx >= world.W || ty >= world.H) continue;
     const td = tileDef(world.ground[ty * world.W + tx]);
     let changed = false;
+    if (s.food && s.food.until > now && s.food.regen && s.p.hp > 0 && s.p.hp < st.mhp) { s.p.hp = Math.min(st.mhp, s.p.hp + s.food.regen); changed = true; }
+    if (s.food && s.food.until <= now) { s.food = null; s.st = stats(s); changed = true; toast(s, '🍽️ 배부름 효과가 끝났어요'); }
     if (+td.dmg > 0) { hurtPlayer(s, +td.dmg + st.def * 0.5, td.n || '지형'); changed = true; }
     if (+td.heal > 0 && s.p.hp < st.mhp) { s.p.hp = Math.min(st.mhp, s.p.hp + (+td.heal)); changed = true; }
     let nearFire = false;
@@ -557,7 +627,7 @@ function slowTick() {
 }
 function broadcastState() {
   const wt = worldTime(); const nowB = Date.now();
-  const P = [...sessions.values()].map(s => [s.sid, s.p.name, +s.x.toFixed(2), +s.y.toFixed(2), s.dir, s.moving ? 1 : 0, s.p.hp, (s.st || stats(s)).mhp, s.p.lv, s.p.look, s.p.eq.weapon || '', s.admin ? 1 : 0, s.atkT || 0, s.p.skin || '', s.castT || 0, s.castSk || '', (s.p.outlaw || 0) > nowB ? 1 : 0, s.p.karma || 0]);
+  const P = [...sessions.values()].map(s => [s.sid, s.p.name, +s.x.toFixed(2), +s.y.toFixed(2), s.dir, s.moving ? 1 : 0, s.p.hp, (s.st || stats(s)).mhp, s.p.lv, s.p.look, s.p.eq.weapon || '', s.admin ? 1 : 0, s.atkT || 0, s.p.skin || '', s.castT || 0, s.castSk || '', (s.p.outlaw || 0) > nowB ? 1 : 0, s.p.karma || 0, s.p.pvp ? 1 : 0]);
   for (const s of sessions.values()) {
     const so = io.sockets.sockets.get(s.sid); if (!so) continue; const R = 30;
     const M = []; for (const m of mons.values()) if (Math.abs(m.x - s.x) < R && Math.abs(m.y - s.y) < R) M.push([m.id, m.d, +m.x.toFixed(2), +m.y.toFixed(2), m.hp, m.dir, m.mv, m.target ? 1 : 0, m.atkShow || 0, m.skShow || 0]);
@@ -654,15 +724,58 @@ function priceSell(it) { const s0 = world.market[it.id] || 0; return Math.max(0,
 function claimAt(x, y) { for (const c of Object.values(world.claims)) if (Math.abs(Math.floor(x) - c.x) <= c.r && Math.abs(Math.floor(y) - c.y) <= c.r) return c; return null; }
 function canBuild(s, x, y) { if (s.admin) return true; const z = zoneAt(x, y); if (z && z.safe) return false; const c = claimAt(x, y); if (!c) return true; return c.owner === s.key || (c.friends || []).includes(s.key); }
 // --- PK ---
-function canPvp(a, b) { const m = world.settings.pvp || 'off'; if (m === 'off' || a === b) return false; const za = zoneAt(a.x, a.y), zb = zoneAt(b.x, b.y); if ((za && za.safe) || (zb && zb.safe)) return false; if (m === 'zone') return !!(za && za.pvp && zb && zb.pvp); return true; }
+// ===== 제작·요리·낚시 =====
+const CATS0 = [{ id: 'craft', name: '제작', icon: '🔨' }, { id: 'cook', name: '요리', icon: '🍳' }, { id: 'smith', name: '대장', icon: '⚒️' }, { id: 'alchemy', name: '연금술', icon: '⚗️' }, { id: 'tailor', name: '재봉', icon: '🧵' }, { id: 'build', name: '건축', icon: '🏗️' }];
+function cats() { return (world.settings.cats && world.settings.cats.length) ? world.settings.cats : CATS0; }
+function catName(c) { const x = cats().find(z => z.id === c) || CATS0.find(z => z.id === c); return x ? x.name : (c || '제작'); }
+function mLv(p, c) { const e = ((p.mastery || {})[c || 'craft']) || 0; return Math.floor(Math.sqrt(e / 10)); }
+function validStation(st) { if (!st) return false; const d = objDef(st); return !!d && (d.kind === 'station' || d.kind === 'heal' || st === 'campfire'); }
+function stationName(st) { const d = objDef(st); return d ? d.n : st; }
+function nearStation(s, st) { const tx = Math.floor(s.x), ty = Math.floor(s.y); for (let y = ty - 3; y <= ty + 3; y++) for (let x = tx - 3; x <= tx + 3; x++) { if (x < 0 || y < 0 || x >= world.W || y >= world.H) continue; if (world.deco[y * world.W + x] === st) return true; } return false; }
+function cleanTable(t) { return (t || []).slice(0, 30).map(e => ({ id: str(e.id), n: num(e.n, 1, 1, 99), chance: num(e.chance, 0, 0, 100), lv: num(e.lv, 0, 0, 999) | 0, night: e.night ? 1 : 0 })).filter(e => world.items[e.id] && e.chance > 0); }
+function takeIns(p, ins) { const cnt = id => p.inv.filter(e => e.id === id).reduce((a, e) => a + e.n, 0); if (!ins.every(x => cnt(x.id) >= x.n)) return false; for (const x of ins) { let left = x.n; for (let k = p.inv.length - 1; k >= 0 && left > 0; k--) { const e = p.inv[k]; if (e.id !== x.id) continue; const t = Math.min(left, e.n); e.n -= t; left -= t; if (e.n <= 0) p.inv.splice(k, 1); } } return true; }
+function craftOnce(s, rc) {
+  const p = s.p; if (!takeIns(p, rc.ins)) return 'mat'; const cat = rc.cat || 'craft'; const ml = mLv(p, cat);
+  const ch = Math.min(100, (+rc.chance || 100) + ml); const it = world.items[rc.out];
+  p.mastery = p.mastery || {}; p.mastery[cat] = (p.mastery[cat] || 0) + (rc.mexp == null ? 5 : +rc.mexp);
+  if (Math.random() * 100 >= ch) { if (rc.keepFail) for (const x of rc.ins) if (Math.random() < 0.5) giveOrDrop(s, x.id, Math.ceil(x.n / 2), s.x, s.y); toast(s, `💥 ${it.name} 만들기 실패…${rc.keepFail ? ' (재료 일부 회수)' : ''}`, '#ff9a5a'); fx({ t: 'chip', x: s.x, y: s.y - 0.3, o: 'rubble' }); return 'fail'; }
+  let n = rc.n || 1; const great = Math.random() * 100 < (+rc.great || 0) + ml * 0.5; if (great) n *= 2;
+  giveOrDrop(s, rc.out, n, s.x, s.y); for (const x of rc.extra || []) if (Math.random() * 100 < x.chance) giveOrDrop(s, x.id, x.n, s.x, s.y);
+  if (+rc.exp) gainExp(s, +rc.exp); const before = ml, after = mLv(p, cat); if (after > before) toast(s, `🎓 ${catName(cat)} 숙련도 레벨 ${after}! (성공률 +${after}%)`, '#9fe2ff');
+  toast(s, `${great ? '🌟 대성공! ' : '🔨 '}${it.name} x${n} ${cat === 'cook' ? '요리' : '제작'} 완료!`, great ? '#ffd45a' : '#9fe2ff'); fx({ t: 'chip', x: s.x, y: s.y - 0.3, o: 'craft' }); return 'ok';
+}
+function craftLoop(s, rc, times) {
+  const dur = (+rc.time || 0) * 1000; if (!dur) { let r, k = 0; for (; k < times; k++) { r = craftOnce(s, rc); if (r === 'mat') break; } if (!k) toast(s, '재료가 부족해요', '#ff7a7a'); pushMe(s); saveSoon(); return; }
+  const it = world.items[rc.out]; const cnt = id => s.p.inv.filter(e => e.id === id).reduce((a, e) => a + e.n, 0); if (!rc.ins.every(x => cnt(x.id) >= x.n)) { toast(s, '재료가 부족해요', '#ff7a7a'); return; }
+  const sx = s.x, sy = s.y; const step = left => { const t0 = Date.now(); s.crafting = { name: it.name + (times > 1 ? ` (${times - left + 1}/${times})` : ''), t0, t1: t0 + dur, timer: setTimeout(() => { if (!sessions.has(s.sid) || !s.crafting) return; if (Math.hypot(s.x - sx, s.y - sy) > 1.2) { s.crafting = null; toast(s, '움직여서 제작이 취소됐어요', '#ff9a5a'); pushMe(s); return; } const r = craftOnce(s, rc); saveSoon(); if (r === 'mat' || left <= 1) { s.crafting = null; if (r === 'mat') toast(s, '재료가 다 떨어졌어요'); pushMe(s); return; } step(left - 1); pushMe(s); }, dur) }; };
+  step(times); pushMe(s);
+}
+const WATERS = new Set(['water', 'deep', 'swamp']);
+function startFishing(s, rod) {
+  if (s.fishing) return; const tx = Math.floor(s.x), ty = Math.floor(s.y); let ok = false; for (let y = ty - 2; y <= ty + 2 && !ok; y++) for (let x = tx - 2; x <= tx + 2; x++) { if (x < 0 || y < 0 || x >= world.W || y >= world.H) continue; const g = world.ground[y * world.W + x]; if (WATERS.has(g) || (world.tileDefs[g] && world.tileDefs[g].water)) { ok = true; break; } }
+  if (!ok) return toast(s, '🎣 물가에서 사용해야 해요', '#ff9a5a');
+  const z = zoneAt(s.x, s.y); const T = (z && z.fishTable && z.fishTable.length ? z.fishTable : world.settings.fishTable) || []; if (!T.length) return toast(s, '이곳엔 물고기가 없는 것 같아요…');
+  const pow = +rod.rodPow || 1; const dur = Math.max(1500, (2500 + Math.random() * 4500) / pow); const t0 = Date.now(); const sx = s.x, sy = s.y;
+  toast(s, '🎣 낚싯대를 던졌어요… (움직이면 취소)', '#9fe2ff');
+  s.fishing = { t0, t1: t0 + dur, timer: setTimeout(() => { if (!sessions.has(s.sid) || !s.fishing) return; s.fishing = null; if (Math.hypot(s.x - sx, s.y - sy) > 0.8) { toast(s, '물고기가 도망갔어요', '#aaaaaa'); pushMe(s); return; }
+    const night = isNightNow(); const L = T.filter(e => (!e.lv || s.p.lv >= e.lv) && (!e.night || night)); const tot = L.reduce((a, e) => a + e.chance, 0); if (!tot) { toast(s, '아무것도 안 걸렸어요…'); pushMe(s); return; }
+    let r = Math.random() * tot, pick = L[0]; for (const e of L) { r -= e.chance; if (r <= 0) { pick = e; break; } }
+    giveOrDrop(s, pick.id, pick.n || 1, s.x, s.y); s.p.mastery = s.p.mastery || {}; s.p.mastery.fish = (s.p.mastery.fish || 0) + 4; gainExp(s, 3); fx({ t: 'chip', x: s.x, y: s.y - 0.3, o: 'water' });
+    const it = world.items[pick.id]; toast(s, `🐟 ${it.name} 낚았다!`, ['epic', 'legendary'].includes(it.rarity) ? '#ffd45a' : '#9fe2ff'); if (['epic', 'legendary'].includes(it.rarity)) io.emit('chat', { sys: 1, text: `🎣 ${s.p.name} 님이 ${it.name}을(를) 낚았습니다!` }); pushMe(s); saveSoon(); }, dur) };
+}
+function isNightNow() { const S = world.settings; if (S.time === 'night') return true; if (S.time === 'day' || S.time === 'dusk') return false; const t = worldTime(); return t >= 0.56 && t < 0.97; }
+function respawnMul() { const v = world.settings.respawnMul; return v == null ? 0.7 : +v; }
+// PvP: 'flag' = 각자 켜고 끄기(둘 다 켜야 싸움) · 'zone' = PvP 구역에서만 · 'on' = 안전 구역 밖 전부 · 'off' = 금지
+function canPvp(a, b) { const m = world.settings.pvp || 'flag'; if (m === 'off' || a === b) return false; const za = zoneAt(a.x, a.y), zb = zoneAt(b.x, b.y); if ((za && za.safe) || (zb && zb.safe)) return false; if (m === 'flag') return !!(a.p.pvp && b.p.pvp); if (m === 'zone') return !!(za && za.pvp && zb && zb.pvp); return true; }
 function onPlayerKill(k, v) {
   const now = Date.now(); const kp = k.p, vp = v.p;
+  if ((world.settings.pvp || 'flag') === 'flag' && vp.pvp) { kp.pvpWins = (kp.pvpWins || 0) + 1; io.emit('chat', { sys: 1, text: `⚔️ ${kp.name} 님이 결투에서 ${vp.name} 님을 이겼습니다!` }); pushMe(k); return; }
   if ((vp.outlaw || 0) > now) { const b = vp.bounty || 0; kp.gold += b; vp.bounty = 0; vp.outlaw = 0; kp.karma = (kp.karma || 0) + 5; chron('⚖️', `${kp.name} 님이 현상수배범 ${vp.name}을(를) 처단했다. (현상금 ${b}G)`); toast(k, `⚖️ 현상금 ${b}G 획득!`, '#ffd45a');
     for (let n = 0; n < 2 && vp.inv.length; n++) { const e = vp.inv.splice(Math.floor(Math.random() * vp.inv.length), 1)[0]; dropItem(e.id, e.n, v.x, v.y); } }
   else { kp.karma = (kp.karma || 0) - 15; kp.outlaw = now + 10 * 60000; kp.bounty = (kp.bounty || 0) + 50 + vp.lv * 10; kp.pk = (kp.pk || 0) + 1; chron('🩸', `${kp.name} 님이 ${vp.name} 님을 살해했다. 현상금 ${kp.bounty}G가 걸렸다!`); io.emit('announce', { text: `🩸 ${kp.name} 현상수배! 현상금 ${kp.bounty}G`, color: '#ff4a4a' }); }
   pushMe(k);
 }
-function hitPlayers(s, x, y, r, dmg, cone) { for (const v of sessions.values()) { if (v === s || v.dead) continue; const dx = v.x - x, dy = v.y - y, dd = Math.hypot(dx, dy); if (dd > r) continue; if (cone && dd > 0.6 && (dx * cone[0] + dy * cone[1]) / dd < 0.25) continue; if (!canPvp(s, v)) continue; hurtPlayer(v, dmg, s.p.name, s); } }
+function hitPlayers(s, x, y, r, dmg, cone) { s.lastPvp = s.lastPvp || 0; for (const v of sessions.values()) { if (v === s || v.dead) continue; const dx = v.x - x, dy = v.y - y, dd = Math.hypot(dx, dy); if (dd > r) continue; if (cone && dd > 0.6 && (dx * cone[0] + dy * cone[1]) / dd < 0.25) continue; if (!canPvp(s, v)) continue; s.lastPvp = v.lastPvp = Date.now(); hurtPlayer(v, dmg, s.p.name, s); } }
 // --- 채집 / 부수기 ---
 const objHits = new Map();
 function giveOrDrop(s, id, n, x, y) { if (!world.items[id] || n <= 0) return; if (!addItem(s.p, id, n)) dropItem(id, n, x, y); }
@@ -697,7 +810,7 @@ function sameColl(a, b) { const ka = Object.keys(a), kb = Object.keys(b); if (ka
 
 // ---------------- 소켓 ----------------
 const loginFails = new Map();
-function publicDefs() { const { tileDefs, objDefs, monDefs, items, npcs, spawns, zones, settings, skills, skins, recipes, projects, claims, objOver, tileOver } = world; return { tileDefs, objDefs, monDefs, items, npcs, spawns, zones, settings, skills, skins, recipes, projects, claims, objOver, tileOver, harvest: HARVEST, market: world.market, world: worldInfo(), chron: world.chron.slice(-30) }; }
+function publicDefs() { const { tileDefs, objDefs, monDefs, items, npcs, spawns, zones, settings, skills, skins, recipes, projects, claims, objOver, tileOver, music } = world; return { tileDefs, objDefs, monDefs, items, npcs, spawns, zones, settings, skills, skins, recipes, projects, claims, objOver, tileOver, music, harvest: HARVEST, market: world.market, world: worldInfo(), chron: world.chron.slice(-30) }; }
 function completeProject(pj) {
   pj.done = true; const top = Object.entries(pj.contrib).sort((a, b) => b[1] - a[1]).slice(0, 3).map(([k, n]) => `${(world.players[k] || {}).name || k}(${n})`); const e = pj.eff || {};
   if (e.type === 'buff') world.state.buff = { exp: +e.exp || 1.5, drop: +e.drop || 1, until: Date.now() + (+e.min || 60) * 60000, why: pj.name };
@@ -752,7 +865,7 @@ io.on('connection', (so) => {
     if (!s) return; const now = Date.now(); const st = s.st || stats(s); if (now - s.lastAtk < st.cd - 30) return; s.lastAtk = now; s.atkT = now;
     let ax = num(o.ax, 0, -1, 1), ay = num(o.ay, 1, -1, 1); const l = Math.hypot(ax, ay) || 1; ax /= l; ay /= l;
     const crit = Math.random() < 0.12;
-    if (st.ranged) { projs.push({ id: projSeq++, x: s.x + ax * 0.4, y: s.y - 0.1 + ay * 0.4, vx: ax * 10, vy: ay * 10, life: 0.9, own: s.sid, dmg: st.atk, crit, k: (() => { const w = world.items[s.p.eq.weapon] || {}; return w.anims && w.anims.proj ? 'it:' + w.id : (w.proj || 'fire'); })() }); return; }
+    if (st.ranged) { projs.push({ id: projSeq++, x: s.x + ax * 0.4, y: s.y - 0.1 + ay * 0.4, vx: ax * 10, vy: ay * 10, life: 0.9, own: s.sid, dmg: st.atk, crit, gather: 1, k: (() => { const w = world.items[s.p.eq.weapon] || {}; return w.anims && w.anims.proj ? 'it:' + w.id : (w.proj || 'fire'); })() }); return; }
     for (const m of [...mons.values()]) {
       const d = world.monDefs[m.d]; const size = d ? (+d.size || 1) : 1; const dx = m.x - s.x, dy = m.y - s.y, dd = Math.hypot(dx, dy);
       if (dd > 1.55 + size * 0.35) continue; if (dd > 0.6 && (dx * ax + dy * ay) / dd < 0.25) continue;
@@ -779,6 +892,12 @@ io.on('connection', (so) => {
       else if (ef === 'summon') { if (!world.monDefs[it.mon]) return; const k = Math.max(1, +it.heal || 1); for (let j = 0; j < Math.min(20, k); j++) { const q = randFree(s.x, s.y, 2.5); if (q) spawnMonster(it.mon, q.x, q.y, null); } toast(s, `👾 ${world.monDefs[it.mon].name} 소환!`, '#ff9a9a'); }
       else if (ef === 'box') { const got = []; for (const b0 of it.box || []) if (Math.random() < b0.chance) { giveOrDrop(s, b0.id, b0.n, s.x, s.y); got.push(1); } if (+it.boxGold) { const g = Math.round(+it.boxGold * (0.5 + Math.random())); s.p.gold += g; } fx({ t: 'chest', x: s.x, y: s.y }); if (!got.length && !+it.boxGold) toast(s, '꽝! 텅 비었어요…', '#aaaaaa'); }
       else if (ef === 'gold') { s.p.gold += +it.heal || 0; }
+      else if (ef === 'food') { s.food = { name: it.name, until: Date.now() + (+it.fDur || 60) * 1000, atk: +it.fAtk || 0, def: +it.fDef || 0, spd: +it.fSpd || 0, mhp: +it.fMhp || 0, regen: +it.regen || 0, img: it.img }; s.st = stats(s); fx({ t: 'heal', x: s.x, y: s.y - 0.6, v: +it.heal || 0 }); toast(s, `🍽️ ${it.name} — 배부름 효과 ${Math.round(+it.fDur || 60)}초`, '#ffd45a'); }
+      else if (ef === 'learn') { const ls = (it.learn || []).filter(x => world.recipes[x]); if (!ls.length) return toast(s, '이 책엔 아무것도 적혀 있지 않아요'); const kn = new Set(s.p.known || []); const nw = ls.filter(x => !kn.has(x)); if (!nw.length) return toast(s, '이미 다 아는 레시피예요'); for (const x of nw) kn.add(x); s.p.known = [...kn]; toast(s, `📗 레시피 습득: ${nw.map(x => (world.items[world.recipes[x].out] || {}).name).join(', ')}`, '#7ee787'); }
+      else if (ef === 'mastery') { const c = it.mcat || 'craft'; s.p.mastery = s.p.mastery || {}; s.p.mastery[c] = (s.p.mastery[c] || 0) + (+it.heal || 50); toast(s, `🎓 ${catName(c)} 숙련도 +${+it.heal || 50}`, '#9fe2ff'); }
+      else if (ef === 'cleanse') { s.food = null; s.st = stats(s); toast(s, '✨ 몸이 개운해졌어요 (음식 효과 초기화)'); }
+      else if (ef === 'karma') { s.p.karma = (s.p.karma || 0) + (+it.heal || 5); toast(s, `😇 선행 점수 +${+it.heal || 5}`, '#7ee787'); }
+      else if (ef === 'fish') { startFishing(s, it); pushMe(s); return; }
       else if (ef === 'skin') { if (!world.skins[it.skinId]) return; s.p.ownSkins = [...new Set([...(s.p.ownSkins || []), it.skinId])]; s.p.skin = it.skinId; toast(s, `👕 [${world.skins[it.skinId].name}] 획득!`, '#ffd45a'); }
       if (+it.heal && !['heal', 'exp', 'summon', 'gold'].includes(ef)) s.p.hp = Math.min(st.mhp, s.p.hp + (+it.heal));
       e.n--; if (e.n <= 0) s.p.inv.splice(idx, 1);
@@ -821,6 +940,8 @@ io.on('connection', (so) => {
     else if (o.act === 'abandon') { if (st && !st.done) { if (st.times) p.quests[q.id] = { k: [], done: true, times: st.times }; else delete p.quests[q.id]; toast(s, '퀘스트를 포기했어요'); } }
     pushMe(s); saveSoon();
   });
+  so.on('pvpToggle', () => { if (!s) return; const m = world.settings.pvp || 'flag'; if (m !== 'flag') return toast(s, m === 'off' ? '이 서버는 PvP가 꺼져 있어요' : '이 서버는 운영자가 정한 PvP 규칙을 따라요');
+    if (s.p.pvp && Date.now() - (s.lastPvp || 0) < 20000) return toast(s, '전투 중에는 20초 동안 끌 수 없어요', '#ff7a7a'); s.p.pvp = !s.p.pvp; toast(s, s.p.pvp ? '⚔️ PvP 켜짐 — PvP를 켠 다른 모험가와 싸울 수 있어요' : '🕊️ PvP 꺼짐', s.p.pvp ? '#ff7a7a' : '#7ee787'); pushMe(s); saveSoon(); });
   so.on('talk', (o = {}) => { if (!s) return; const n = nearNpc(str(o.npc)); if (n) questEvent(s, 'talk', ob => ob.npc === n.id); });
   const near = (i, d = 2.5) => { const x = i % world.W, y = Math.floor(i / world.W); return Number.isInteger(i) && i >= 0 && i < world.W * world.H && Math.hypot(x + 0.5 - s.x, y + 0.5 - s.y) <= d; };
   so.on('place', (o = {}) => {
@@ -842,7 +963,17 @@ io.on('connection', (so) => {
     if (s.p.built === 100 || s.p.built === 500) chron('🏗️', `${s.p.name} 님이 블록 ${s.p.built}개를 쌓아 올린 건축가가 되었다.`);
     pushMe(s); saveSoon();
   });
+  so.on('craftCancel', () => { if (s && s.crafting) { clearTimeout(s.crafting.timer); s.crafting = null; toast(s, '제작을 멈췄어요'); pushMe(s); } });
+  so.on('fishCancel', () => { if (s && s.fishing) { clearTimeout(s.fishing.timer); s.fishing = null; pushMe(s); } });
   so.on('craft', (o = {}) => {
+    if (!s) return; const rc = world.recipes[str(o.id)]; if (!rc || !world.items[rc.out]) return; const times = num(o.times, 1, 1, 50) | 0;
+    if (s.crafting) return toast(s, '이미 무언가를 만들고 있어요');
+    if (rc.learn && !s.admin && !(s.p.known || []).includes(rc.id)) return toast(s, '아직 배우지 않은 레시피예요 (레시피 책이 필요해요)', '#ff7a7a');
+    if (+rc.lv > s.p.lv && !s.admin) return toast(s, `레벨 ${rc.lv} 이상만 만들 수 있어요`, '#ff7a7a');
+    if (+rc.mlv && mLv(s.p, rc.cat) < +rc.mlv && !s.admin) return toast(s, `${catName(rc.cat)} 숙련도 ${rc.mlv} 이상이 필요해요`, '#ff7a7a');
+    if (rc.st && !nearStation(s, rc.st)) return toast(s, `${stationName(rc.st)} 근처에서 만들 수 있어요`, '#ff7a7a');
+    craftLoop(s, rc, times); });
+  so.on('craftOld', (o = {}) => {
     if (!s) return; const rc = world.recipes[str(o.id)]; if (!rc || !world.items[rc.out]) return; const times = num(o.times, 1, 1, 50) | 0;
     if (rc.st) { let ok = false; const tx = Math.floor(s.x), ty = Math.floor(s.y); for (let y = ty - 3; y <= ty + 3 && !ok; y++) for (let x = tx - 3; x <= tx + 3; x++) { if (x < 0 || y < 0 || x >= world.W || y >= world.H) continue; if (world.deco[y * world.W + x] === rc.st) { ok = true; break; } } if (!ok) return toast(s, `${(BO[rc.st] || {}).n || rc.st} 근처에서 만들 수 있어요`, '#ff7a7a'); }
     const cnt = id => s.p.inv.filter(e => e.id === id).reduce((a, e) => a + e.n, 0);
@@ -974,9 +1105,11 @@ io.on('connection', (so) => {
       case 'tileDef': { const d = o.def || {}; const id = d.id && world.tileDefs[d.id] ? d.id : uid('tl'); const an = anims(d.anims, 'tile'); world.tileDefs[id] = { id, anims: an, n: str(d.n, 20) || '새 타일', img: img(d.img) || firstFrame(an, 'idle'), solid: d.solid ? 1 : 0, dmg: num(d.dmg, 0, 0, 999), heal: num(d.heal, 0, 0, 999), slow: d.slow ? 1 : 0, light: d.light ? 1 : 0, anim: d.anim ? 1 : 0 }; sendDefs('tileDefs'); so.emit('created', { k: 'tileDefs', id }); break; }
       case 'objDef': { const d = o.def || {}; const id = d.id && world.objDefs[d.id] ? d.id : uid('ob'); const an = anims(d.anims, 'obj'); world.objDefs[id] = { id, anims: an, n: str(d.n, 20) || '새 오브젝트', img: img(d.img) || firstFrame(an, 'idle'), solid: d.solid ? 1 : 0, light: num(d.light, 0, 0, 3), kind: ['', 'chest', 'sign', 'heal', 'portal', 'storage', 'bed', 'stall', 'board', 'monument', 'station'].includes(d.kind) ? d.kind : '', scale: num(d.scale, 1, 0.5, 4), tall: d.tall ? 1 : 0, hItem: world.items[d.hItem] ? d.hItem : '', hMin: num(d.hMin, 1, 0, 99), hMax: num(d.hMax, 1, 0, 99), hHits: num(d.hHits, 3, 1, 99), hRegrow: num(d.hRegrow, 0, 0, 86400), drops: cleanDrops(d.drops), to: d.to && objDef(d.to) ? d.to : '' }; sendDefs('objDefs'); so.emit('created', { k: 'objDefs', id }); break; }
       case 'bulkDefs': { const k = o.k === 'objDefs' ? 'objDefs' : 'tileDefs'; for (const d of (o.defs || []).slice(0, 256)) { const id = uid(k === 'objDefs' ? 'ob' : 'tl'); world[k][id] = k === 'objDefs' ? { id, n: str(d.n, 20), img: img(d.img), solid: d.solid ? 1 : 0, light: 0, kind: '', scale: 1, tall: 0 } : { id, n: str(d.n, 20), img: img(d.img), solid: d.solid ? 1 : 0, dmg: 0, heal: 0, slow: 0 }; } sendDefs(k); break; }
-      case 'del': { const k = o.k; const id = str(o.id); if (!['tileDefs', 'objDefs', 'monDefs', 'items', 'npcs', 'spawns', 'zones', 'skills', 'skins', 'recipes', 'projects'].includes(k)) return; delete world[k][id];
+      case 'del': { const k = o.k; const id = str(o.id); if (!['tileDefs', 'objDefs', 'monDefs', 'items', 'npcs', 'spawns', 'zones', 'skills', 'skins', 'recipes', 'projects', 'music'].includes(k)) return; delete world[k][id];
         if (k === 'monDefs') { for (const m of [...mons.values()]) if (m.d === id) mons.delete(m.id); for (const sp of Object.values(world.spawns)) if (sp.mon === id) delete world.spawns[sp.id]; sendDefs('spawns'); }
         if (k === 'spawns') for (const m of [...mons.values()]) if (m.sp === id) mons.delete(m.id);
+        if (k === 'zones') for (const m of [...mons.values()]) if (m.zs === id) mons.delete(m.id);
+        if (k === 'music') { delete world.musicData[id]; }
         if (k === 'tileDefs') { const g = []; world.ground.forEach((t, i) => { if (t === id) { world.ground[i] = 'grass'; g.push([i, 'grass']); } }); if (g.length) io.emit('tiles', { g }); }
         if (k === 'objDefs') { const d = []; world.deco.forEach((t, i) => { if (t === id) { world.deco[i] = ''; d.push([i, '']); } }); if (d.length) io.emit('tiles', { d }); }
         sendDefs(k); break; }
@@ -985,7 +1118,7 @@ io.on('connection', (so) => {
         for (const m of mons.values()) if (m.d === id) m.hp = Math.min(m.hp, world.monDefs[id].hp);
         sendDefs('monDefs'); so.emit('created', { k: 'monDefs', id }); break; }
       case 'item': { const d = o.def || {}; const id = d.id && world.items[d.id] ? d.id : uid('it');
-        const an = anims(d.anims, 'item'); world.items[id] = { id, anims: an, skill: world.skills[d.skill] ? d.skill : '', place: d.place && (objDef(d.place) || (String(d.place).startsWith('tile:') && (BT[d.place.slice(5)] || world.tileDefs[d.place.slice(5)]))) ? d.place : '', yield: world.items[d.yield] ? d.yield : '', hits: num(d.hits, 3, 1, 99), name: str(d.name, 24) || '새 아이템', img: img(d.img) || firstFrame(an, 'icon') || 'b:gem', type: ITEM_TYPES.includes(d.type) ? d.type : 'material', atk: num(d.atk, 0, -1e5, 1e6), def: num(d.def, 0, -1e5, 1e6), hp: num(d.hp, 0, -1e5, 1e6), spd: num(d.spd, 0, -5, 6), heal: num(d.heal, 0, 0, 1e6), effect: ['heal', 'buff_atk', 'buff_spd', 'buff_def', 'home', 'exp', 'full', 'teleport', 'summon', 'box', 'gold', 'skin'].includes(d.effect) ? d.effect : '', tx: num(d.tx, 0, 0, 999) | 0, ty: num(d.ty, 0, 0, 999) | 0, mon: world.monDefs[d.mon] ? d.mon : '', skinId: world.skins[d.skinId] ? d.skinId : '', box: (d.box || []).slice(0, 12).map(e => ({ id: str(e.id), n: num(e.n, 1, 1, 999), chance: num(e.chance, 1, 0, 1) })).filter(e => world.items[e.id]), boxGold: num(d.boxGold, 0, 0, 1e7), ranged: d.ranged ? 1 : 0, proj: ['arrow', 'fire', 'ice', 'bubble'].includes(d.proj) ? d.proj : 'fire', cd: num(d.cd, 0, 0, 3000), price: num(d.price, 10, 0, 1e7), rarity: ['common', 'uncommon', 'rare', 'epic', 'legendary'].includes(d.rarity) ? d.rarity : 'common', desc: str(d.desc, 200) };
+        const an = anims(d.anims, 'item'); world.items[id] = { id, anims: an, skill: world.skills[d.skill] ? d.skill : '', place: d.place && (objDef(d.place) || (String(d.place).startsWith('tile:') && (BT[d.place.slice(5)] || world.tileDefs[d.place.slice(5)]))) ? d.place : '', yield: world.items[d.yield] ? d.yield : '', hits: num(d.hits, 3, 1, 99), name: str(d.name, 24) || '새 아이템', img: img(d.img) || firstFrame(an, 'icon') || 'b:gem', type: ITEM_TYPES.includes(d.type) ? d.type : 'material', atk: num(d.atk, 0, -1e5, 1e6), def: num(d.def, 0, -1e5, 1e6), hp: num(d.hp, 0, -1e5, 1e6), spd: num(d.spd, 0, -5, 6), heal: num(d.heal, 0, 0, 1e6), effect: ['heal', 'buff_atk', 'buff_spd', 'buff_def', 'home', 'exp', 'full', 'teleport', 'summon', 'box', 'gold', 'skin', 'food', 'learn', 'fish', 'mastery', 'cleanse', 'karma'].includes(d.effect) ? d.effect : '', fAtk: num(d.fAtk, 0, -1e4, 1e5), fDef: num(d.fDef, 0, -1e4, 1e5), fSpd: num(d.fSpd, 0, -3, 4), fMhp: num(d.fMhp, 0, -1e5, 1e6), regen: num(d.regen, 0, 0, 1e5), fDur: num(d.fDur, 60, 1, 7200), learn: (Array.isArray(d.learn) ? d.learn : [d.learn]).map(x => str(x)).filter(x => world.recipes[x]).slice(0, 20), mcat: str(d.mcat, 20), rodPow: num(d.rodPow, 1, 0.2, 10), tx: num(d.tx, 0, 0, 999) | 0, ty: num(d.ty, 0, 0, 999) | 0, mon: world.monDefs[d.mon] ? d.mon : '', skinId: world.skins[d.skinId] ? d.skinId : '', box: (d.box || []).slice(0, 12).map(e => ({ id: str(e.id), n: num(e.n, 1, 1, 999), chance: num(e.chance, 1, 0, 1) })).filter(e => world.items[e.id]), boxGold: num(d.boxGold, 0, 0, 1e7), ranged: d.ranged ? 1 : 0, proj: ['arrow', 'fire', 'ice', 'bubble'].includes(d.proj) ? d.proj : 'fire', cd: num(d.cd, 0, 0, 3000), price: num(d.price, 10, 0, 1e7), rarity: ['common', 'uncommon', 'rare', 'epic', 'legendary'].includes(d.rarity) ? d.rarity : 'common', desc: str(d.desc, 200) };
         for (const x of sessions.values()) x.st = stats(x);
         sendDefs('items'); so.emit('created', { k: 'items', id }); break; }
       case 'npc': { const d = o.def || {}; const id = d.id && world.npcs[d.id] ? d.id : uid('np'); const qs = (d.quests || []).slice(0, 12).map((q, i) => cleanQuest(q, i, id));
@@ -997,7 +1130,7 @@ io.on('connection', (so) => {
       case 'skinDef': { const d = o.def || {}; const id = d.id && world.skins[d.id] ? d.id : uid('sn'); const an = anims(d.anims, 'skin');
         world.skins[id] = { id, anims: an, name: str(d.name, 24) || '새 캐릭터', public: d.public ? 1 : 0, size: num(d.size, 1, 0.3, 6), noWeapon: d.noWeapon ? 1 : 0, faceLeft: d.faceLeft ? 1 : 0, icon: firstFrame(an, 'idle', 'walk', 'idle_down') };
         sendDefs('skins'); so.emit('created', { k: 'skins', id }); break; }
-      case 'recipe': { const d = o.def || {}; if (!world.items[d.out]) return; const id = d.id && world.recipes[d.id] ? d.id : uid('rc'); world.recipes[id] = { id, out: d.out, n: num(d.n, 1, 1, 99), st: ['', 'workbench', 'anvil', 'campfire'].includes(d.st) ? d.st : '', ins: (d.ins || []).slice(0, 8).map(x => ({ id: str(x.id), n: num(x.n, 1, 1, 999) })).filter(x => world.items[x.id]) }; sendDefs('recipes'); so.emit('created', { k: 'recipes', id }); break; }
+      case 'recipe': { const d = o.def || {}; if (!world.items[d.out]) return; const id = d.id && world.recipes[d.id] ? d.id : uid('rc'); world.recipes[id] = { id, out: d.out, n: num(d.n, 1, 1, 99), st: validStation(d.st) ? d.st : '', cat: str(d.cat, 20) || 'craft', time: num(d.time, 0, 0, 120), chance: num(d.chance, 100, 1, 100), great: num(d.great, 0, 0, 100), lv: num(d.lv, 0, 0, 999) | 0, mlv: num(d.mlv, 0, 0, 99) | 0, exp: num(d.exp, 0, 0, 1e6), mexp: num(d.mexp, 5, 0, 1e5), learn: d.learn ? 1 : 0, keepFail: d.keepFail ? 1 : 0, hidden: d.hidden ? 1 : 0, desc: str(d.desc, 120), extra: (d.extra || []).slice(0, 6).map(x => ({ id: str(x.id), n: num(x.n, 1, 1, 999), chance: num(x.chance, 100, 0, 100) })).filter(x => world.items[x.id]), ins: (d.ins || []).slice(0, 8).map(x => ({ id: str(x.id), n: num(x.n, 1, 1, 999) })).filter(x => world.items[x.id]) }; sendDefs('recipes'); so.emit('created', { k: 'recipes', id }); break; }
       case 'project': { const d = o.def || {}; const id = d.id && world.projects[d.id] ? d.id : uid('pj'); const old = world.projects[id]; const e = d.eff || {};
         world.projects[id] = { id, name: str(d.name, 30) || '공동 프로젝트', desc: str(d.desc, 300), need: (d.need || []).slice(0, 8).map(x => ({ id: str(x.id), n: num(x.n, 10, 1, 1e6) })).filter(x => world.items[x.id]), have: old ? old.have : {}, contrib: old ? old.contrib : {}, done: old ? old.done : false, repeat: d.repeat ? 1 : 0,
           eff: { type: ['buff', 'build', 'none'].includes(e.type) ? e.type : 'none', exp: num(e.exp, 1.5, 1, 10), drop: num(e.drop, 1, 1, 10), min: num(e.min, 60, 1, 10080), rect: e.rect ? { x: num(e.rect.x, 0) | 0, y: num(e.rect.y, 0) | 0, w: num(e.rect.w, 1, 1, 200) | 0, h: num(e.rect.h, 1, 1, 200) | 0 } : null, tile: e.tile && (BT[e.tile] || world.tileDefs[e.tile]) ? e.tile : '', obj: e.obj === '' ? '' : (e.obj && objDef(e.obj) ? e.obj : undefined) } };
@@ -1014,16 +1147,17 @@ io.on('connection', (so) => {
       case 'objOver': { const id = str(o.id); if (!BO[id]) return; if (o.reset) delete world.objOver[id]; else { const d = o.def || {}; const an = anims(d.anims, 'obj');
           world.objOver[id] = { n: str(d.n, 20) || BO[id].n, img: img(d.img) || firstFrame(an, 'idle'), anims: an, solid: d.solid ? 1 : 0, light: num(d.light, 0, 0, 3), scale: num(d.scale, 1, 0.5, 4), drops: cleanDrops(d.drops), hits: num(d.hits, 3, 1, 99), regrow: num(d.regrow, 0, 0, 86400), to: d.to && objDef(d.to) ? d.to : '' }; }
         sendDefs('objOver'); so.emit('toast', { msg: o.reset ? '↩️ 기본 오브젝트로 되돌림' : '✅ 기본 오브젝트 수정됨' }); break; }
+      case 'music': { const data = String(o.data || ''); if (!/^data:audio\/[a-z0-9.+-]+;base64,/i.test(data) || data.length > 16e6) return so.emit('toast', { msg: '오디오 파일(mp3/ogg/wav, 12MB 이하)만 올릴 수 있어요', color: '#ff7a7a' }); const id = uid('mu'); world.music[id] = { id, name: str(o.name, 40) || '음악', size: data.length }; world.musicData[id] = data; sendDefs('music'); so.emit('toast', { msg: '🎵 음악 업로드 완료' }); break; }
       case 'npcMove': { const n = world.npcs[o.id]; if (!n) return; n.x = num(o.x, n.x, 0, W - 1); n.y = num(o.y, n.y, 0, H - 1); sendDefs('npcs'); break; }
       case 'spawn': { const d = o.def || {}; if (!world.monDefs[d.mon]) return; const id = d.id && world.spawns[d.id] ? d.id : uid('sp'); world.spawns[id] = { id, mon: d.mon, x: num(d.x, 0, 0, W - 1), y: num(d.y, 0, 0, H - 1), r: num(d.r, 4, 0, 30), max: num(d.max, 3, 1, 50), respawn: num(d.respawn, 15, 1, 86400) }; for (const m of [...mons.values()]) if (m.sp === id) mons.delete(m.id); sendDefs('spawns'); break; }
       case 'summon': { const n = num(o.n, 1, 1, 30); for (let k = 0; k < n; k++) { const p = randFree(num(o.x, s.x), num(o.y, s.y), n > 1 ? 2 : 0.2) || { x: num(o.x, s.x), y: num(o.y, s.y) }; spawnMonster(str(o.mon), p.x, p.y, null); } break; }
-      case 'zone': { const d = o.def || {}; const id = d.id && world.zones[d.id] ? d.id : uid('zn'); world.zones[id] = { id, name: str(d.name, 24) || '이름 없는 땅', x: num(d.x, 0, 0, W), y: num(d.y, 0, 0, H), w: num(d.w, 5, 1, W), h: num(d.h, 5, 1, H), color: /^#[0-9a-f]{6}$/i.test(d.color) ? d.color : '#ffd45a', safe: d.safe ? 1 : 0, pvp: d.pvp ? 1 : 0, sub: str(d.sub, 60) }; sendDefs('zones'); break; }
+      case 'zone': { const d = o.def || {}; const id = d.id && world.zones[d.id] ? d.id : uid('zn'); world.zones[id] = { id, name: str(d.name, 24) || '이름 없는 땅', x: num(d.x, 0, 0, W), y: num(d.y, 0, 0, H), w: num(d.w, 5, 1, W), h: num(d.h, 5, 1, H), color: /^#[0-9a-f]{6}$/i.test(d.color) ? d.color : '#ffd45a', safe: d.safe ? 1 : 0, pvp: d.pvp ? 1 : 0, sub: str(d.sub, 60), bgm: str(d.bgm, 40), fishTable: d.fishTable ? cleanTable(d.fishTable) : ((world.zones[id] || {}).fishTable || null), spawnTable: d.spawnTable ? { max: num(d.spawnTable.max, 0, 0, 60) | 0, respawn: num(d.spawnTable.respawn, 12, 1, 3600), list: (d.spawnTable.list || []).slice(0, 20).map(e => ({ mon: str(e.mon), chance: num(e.chance, 0, 0, 100) })).filter(e => world.monDefs[e.mon]) } : (world.zones[id] && world.zones[id].spawnTable) || null }; for (const m of [...mons.values()]) if (m.zs === id && !(world.zones[id].spawnTable && world.zones[id].spawnTable.list.some(e => e.mon === m.d))) mons.delete(m.id); sendDefs('zones'); break; }
       case 'settings': { const S = world.settings, d = o.s || {};
         if (d.weather && ['clear', 'rain', 'snow', 'storm', 'fog', 'sakura'].includes(d.weather)) S.weather = d.weather;
         if (d.time && ['cycle', 'day', 'night', 'dusk'].includes(d.time)) S.time = d.time;
         if (d.dayLen != null) S.dayLen = num(d.dayLen, 12, 1, 240);
         for (const k of ['expMul', 'dropMul', 'goldMul']) if (d[k] != null) S[k] = num(d[k], 1, 0, 100);
-        if (d.pvp && ['off', 'zone', 'on'].includes(d.pvp)) S.pvp = d.pvp; if (d.regrowMul != null) S.regrowMul = num(d.regrowMul, 1, 0.05, 20); if (d.ecoMul != null) S.ecoMul = num(d.ecoMul, 1, 0, 10); if (d.cropTime != null) S.cropTime = num(d.cropTime, 60, 5, 3600); if (d.motd != null) S.motd = str(d.motd, 200); if (d.worldName != null) S.worldName = str(d.worldName, 40);
+        if (d.pvp && ['off', 'flag', 'zone', 'on'].includes(d.pvp)) S.pvp = d.pvp; if (d.regrowMul != null) S.regrowMul = num(d.regrowMul, 1, 0.05, 20); if (d.respawnMul != null) S.respawnMul = num(d.respawnMul, 0.7, 0.05, 20); for (const k of ['bgmDay', 'bgmNight', 'bgmVillage', 'bgmInvasion', 'bgmBoss']) if (d[k] != null) S[k] = str(d[k], 40); if (d.fishTable) S.fishTable = cleanTable(d.fishTable); if (d.cats) S.cats = (d.cats || []).slice(0, 20).map(c => ({ id: str(c.id, 20).replace(/[^a-z0-9_]/gi, ''), name: str(c.name, 16), icon: str(c.icon, 4) })).filter(c => c.id && c.name); if (d.ecoMul != null) S.ecoMul = num(d.ecoMul, 1, 0, 10); if (d.cropTime != null) S.cropTime = num(d.cropTime, 60, 5, 3600); if (d.motd != null) S.motd = str(d.motd, 200); if (d.worldName != null) S.worldName = str(d.worldName, 40);
         if (d.spawnX != null) { S.spawnX = num(d.spawnX, S.spawnX, 0, W - 1); S.spawnY = num(d.spawnY, S.spawnY, 0, H - 1); }
         sendDefs('settings'); break; }
       case 'announce': io.emit('announce', { text: str(o.text, 200), color: o.color }); break;

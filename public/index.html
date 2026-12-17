@@ -173,7 +173,7 @@ textarea{width:100%;resize:vertical}
   <div id="buffs"></div>
 </div>
 <div id="topbtns" class="hidden">
-  <button id="bInv" title="가방 (I)">🎒</button><button id="bQuest" title="퀘스트 (Q)">📜</button><button id="bSkill" title="스킬 (K)">📖</button><button id="bBuild" title="건축 (B)">🏗️</button><button id="bCraft" title="제작 (F)">🔨</button><button id="bChron" title="세계 연대기 (H)">🏛️</button><button id="bMap" title="미니맵 (M)">🗺️</button><button id="bHelp" title="도움말">❓</button><button id="bAdmin" title="제작 모드">🛠️</button>
+  <button id="bInv" title="가방 (I)">🎒</button><button id="bQuest" title="퀘스트 (Q)">📜</button><button id="bSkill" title="스킬 (K)">📖</button><button id="bBuild" title="건축 (B)">🏗️</button><button id="bCraft" title="제작 (F)">🔨</button><button id="bChron" title="세계 연대기 (H)">🏛️</button><button id="bMap" title="미니맵 (M)">🗺️</button><button id="bPvp" title="PvP 켜기/끄기 (P)">⚔️</button><button id="bMusic" title="배경음악 켜기/끄기">🔊</button><input id="bgmVol" type="range" min="0" max="100" title="음악 볼륨" style="width:60px;vertical-align:middle"><button id="bHelp" title="도움말">❓</button><button id="bAdmin" title="제작 모드">🛠️</button>
 </div>
 <canvas id="mini" class="hidden"></canvas>
 <div id="zoneBanner"><div class="t"></div><div class="s"></div></div>
@@ -197,6 +197,7 @@ textarea{width:100%;resize:vertical}
 </div>
 <div class="win" id="signWin"><h3>🪧 표지판 <button class="x" data-close="signWin">✕</button></h3><div id="signText"></div></div>
 <div class="win" id="skillWin"><h3>📖 스킬 <button class="x" data-close="skillWin">✕</button></h3><div id="skillList"></div></div>
+<div id="castBar" style="display:none;position:fixed;left:50%;bottom:130px;transform:translateX(-50%);width:240px;background:rgba(10,8,18,.85);border:1px solid #4a4060;border-radius:8px;padding:5px 8px;z-index:30;pointer-events:none;font-size:12px;color:#fff;text-align:center"><div class="t"></div><div style="height:6px;background:#222;border-radius:3px;margin-top:4px"><div class="i" style="height:100%;width:0;background:linear-gradient(90deg,#ffd45a,#ff9a3a);border-radius:3px"></div></div></div>
 <div class="win" id="craftWin"><h3>🔨 제작 <button class="x" data-close="craftWin">✕</button></h3><div class="tabs" id="craftTabs"></div><div id="craftList"></div></div>
 <div class="win" id="storageWin"><h3><span id="stoTitle">📦 보관함</span><button class="x" data-close="storageWin">✕</button></h3><div class="small">보관함</div><div class="grid6" id="stoBox"></div><div class="small" style="margin-top:8px">내 가방 (클릭해서 넣기)</div><div class="grid6" id="stoInv"></div></div>
 <div class="win" id="stallWin"><h3><span id="stallTitle">🏪 노점</span><button class="x" data-close="stallWin">✕</button></h3><div id="stallList"></div><div id="stallOwner"></div></div>
@@ -208,9 +209,9 @@ textarea{width:100%;resize:vertical}
 <div class="win" id="helpWin"><h3>❓ 도움말 <button class="x" data-close="helpWin">✕</button></h3>
   <b>조작</b><br>
   WASD/방향키 이동 · 마우스 클릭 또는 스페이스 공격 · E 대화/조사/상자 열기<br>
-  I 가방 · Q 퀘스트 · K 스킬 · B 건축 · F 제작 · H 연대기 · M 미니맵 · 1~5 퀵슬롯 · Z X C V 스킬(마우스 방향) · Enter 채팅 · 마우스 휠 확대/축소<br><br>
+  I 가방 · Q 퀘스트 · K 스킬 · B 건축 · F 제작 · H 연대기 · M 미니맵 · P PvP 켜기/끄기 · 1~5 퀵슬롯 · Z X C V 스킬(마우스 방향) · Enter 채팅 · 마우스 휠 확대/축소<br><br>
   <b>이 세계는 모두가 함께 바꿔요</b><br>나무를 베면 그루터기만 남고 시간이 지나야 다시 자라요. 몬스터를 안 잡고 내버려 두면 세계 위협도가 올라 마을에 침공이 와요. 상점 시세는 모두의 거래로 오르내리고, 공동 프로젝트는 모두가 재료를 모아야 완성돼요. 영토 깃발이 없는 집과 보관함은 누구나 부술 수 있어요. 다른 모험가를 해치면 현상수배범이 돼요. 모든 큰 사건은 🏛️ 세계 연대기에 영원히 남아요.<br><br><b>팁</b><br>
-  모닥불 옆에서는 체력이 빨리 회복돼요. 밤에는 유령이 깨어나고 몬스터가 더 멀리서 알아봐요.<br>
+  <b>제작·요리·낚시</b><br>제작대(작업대·모루·모닥불·요리솥·용광로·연금술대·베틀) 앞에서 E를 누르면 그곳에서 만들 수 있는 것만 보여요. 분야마다 숙련도가 쌓여 성공률이 올라요. 음식을 먹으면 일정 시간 능력치가 올라요(하나만 적용). 낚싯대는 물가에서 사용하세요. 🔒 레시피는 레시피 책을 읽어야 배워요.<br><br>  모닥불 옆에서는 체력이 빨리 회복돼요. 밤에는 유령이 깨어나고 몬스터가 더 멀리서 알아봐요.<br>
   보랏빛 포탈에 들어가면 어딘가로 순간이동해요. 안전 구역(마을)에서는 몬스터가 공격하지 않아요.<br><br>
   <b>운영자</b><br>
   🛠️ 버튼 → 운영자 비밀번호 입력 → 몬스터·아이템·NPC·스킬·캐릭터·타일·오브젝트·구역·날씨를 실시간으로 만들 수 있어요. 공격 모션, 걷기, 피격, 사망, 스킬 이펙트 같은 애니메이션도 프레임 사진을 한 장씩(또는 스트립 시트로) 올려서 만들 수 있어요. 만든 것은 접속 중인 모두에게 즉시 반영돼요.
@@ -230,6 +231,7 @@ textarea{width:100%;resize:vertical}
 
 <script src="/socket.io/socket.io.js"></script>
 <script src="art.js"></script>
+<script src="music.js"></script>
 <script src="game.js"></script>
 <script src="admin.js"></script>
 </body>
