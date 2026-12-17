@@ -52,7 +52,14 @@ textarea{width:100%;resize:vertical}
 #zoneBanner .t{font-size:28px;color:#fff;text-shadow:3px 3px 0 #000,0 0 12px #000}
 #zoneBanner .s{font-size:13px;color:var(--acc2);text-shadow:2px 2px 0 #000}
 #announce{position:fixed;left:50%;top:9%;transform:translateX(-50%);z-index:30;background:#000c;border:3px solid var(--acc);padding:10px 22px;border-radius:8px;font-size:17px;display:none;text-align:center;max-width:80vw}
-#bossbar{position:fixed;left:50%;top:12px;transform:translateX(-50%);width:min(520px,60vw);z-index:9;display:none;text-align:center;text-shadow:2px 2px 0 #000}
+#worldbar{position:fixed;left:50%;top:8px;transform:translateX(-50%);z-index:9;display:flex;align-items:center;gap:8px;background:#000a;border:2px solid #fff2;border-radius:8px;padding:4px 10px;font-size:12px;text-shadow:1px 1px 0 #000;white-space:nowrap}#worldbar .bar{width:140px;margin:0;height:10px}#worldbar .wb>i{background:linear-gradient(90deg,#ffd45a,#ff5a3a)}
+#buildbar{position:fixed;left:50%;bottom:70px;transform:translateX(-50%);z-index:11;background:var(--panel);border:3px solid var(--line);border-radius:8px;padding:8px;max-width:min(720px,96vw)}#buildList{display:flex;gap:4px;flex-wrap:wrap}#buildList .slot.sel{border-color:var(--acc);box-shadow:0 0 0 2px var(--acc)}
+#craftWin,#chronWin,#boardWin{left:50%;top:50%;transform:translate(-50%,-50%);width:min(640px,96vw);max-height:84vh;overflow-y:auto}#storageWin,#stallWin{left:50%;top:50%;transform:translate(-50%,-50%);width:min(560px,96vw)}#claimWin{left:50%;top:40%;transform:translate(-50%,-50%);width:320px}
+.rc{display:flex;align-items:center;gap:8px;padding:5px;border-bottom:1px solid #fff1}.rc .ins{flex:1;font-size:11px;color:var(--dim)}.rc .ins b{color:#6af06a;font-weight:normal}.rc .ins b.no{color:#ff7a7a}.rc canvas{width:32px;height:32px}
+.tabs{display:flex;gap:4px;margin-bottom:8px;flex-wrap:wrap}.ch{font-size:12px;padding:3px 0;border-bottom:1px dashed #fff1}.ch .t{color:var(--dim);font-size:10px;margin-right:6px}
+.pbar{height:10px;background:#0008;border:1px solid #000;border-radius:3px;position:relative;overflow:hidden;flex:1}.pbar i{position:absolute;inset:0 auto 0 0;background:linear-gradient(90deg,#7ee787,#3ab86a)}
+.grid6{display:grid;grid-template-columns:repeat(6,46px);gap:4px}
+#bossbar{position:fixed;left:50%;top:44px;transform:translateX(-50%);width:min(520px,60vw);z-index:9;display:none;text-align:center;text-shadow:2px 2px 0 #000}
 #bossbar .bar{height:16px}#bossbar .bar>i{background:linear-gradient(#c86aff,#7a2ad8)}
 #bottombar{position:fixed;left:50%;bottom:10px;transform:translateX(-50%);display:flex;gap:14px;z-index:10}#hotbar,#skillbar{display:flex;gap:4px}
 .slot.sk{border-color:#8a6aff66;overflow:hidden}.slot.sk .cd{position:absolute;left:0;right:0;bottom:0;background:#000b;pointer-events:none}.slot.sk .n{right:auto;left:50%;transform:translateX(-50%);bottom:12px;font-size:14px}.slot.lock{filter:grayscale(1) brightness(.5)}
@@ -162,11 +169,13 @@ textarea{width:100%;resize:vertical}
   <div id="buffs"></div>
 </div>
 <div id="topbtns" class="hidden">
-  <button id="bInv" title="가방 (I)">🎒</button><button id="bQuest" title="퀘스트 (Q)">📜</button><button id="bSkill" title="스킬 (K)">📖</button><button id="bMap" title="미니맵 (M)">🗺️</button><button id="bHelp" title="도움말">❓</button><button id="bAdmin" title="제작 모드">🛠️</button>
+  <button id="bInv" title="가방 (I)">🎒</button><button id="bQuest" title="퀘스트 (Q)">📜</button><button id="bSkill" title="스킬 (K)">📖</button><button id="bBuild" title="건축 (B)">🏗️</button><button id="bCraft" title="제작 (F)">🔨</button><button id="bChron" title="세계 연대기 (H)">🏛️</button><button id="bMap" title="미니맵 (M)">🗺️</button><button id="bHelp" title="도움말">❓</button><button id="bAdmin" title="제작 모드">🛠️</button>
 </div>
 <canvas id="mini" class="hidden"></canvas>
 <div id="zoneBanner"><div class="t"></div><div class="s"></div></div>
 <div id="announce"></div>
+<div id="worldbar" class="hidden"><span id="wbThreat"></span><div class="bar wb"><i id="wbI"></i></div><span id="wbInfo"></span></div>
+<div id="buildbar" class="hidden"><div class="small" style="margin-bottom:4px">🏗️ 건축 모드 — 놓을 것을 고르고 맵 클릭 (우클릭/Esc 취소) · 남의 영토·안전 구역은 불가</div><div id="buildList"></div></div>
 <div id="bossbar"><div id="bossName"></div><div class="bar"><i id="bossI"></i></div></div>
 <div id="bottombar"><div id="hotbar" class="hidden"></div><div id="skillbar"></div></div>
 <div id="chat" class="hidden"><div id="log"></div><input id="chatIn" maxlength="160" placeholder="메시지 입력 후 Enter"></div>
@@ -183,13 +192,19 @@ textarea{width:100%;resize:vertical}
 </div>
 <div class="win" id="signWin"><h3>🪧 표지판 <button class="x" data-close="signWin">✕</button></h3><div id="signText"></div></div>
 <div class="win" id="skillWin"><h3>📖 스킬 <button class="x" data-close="skillWin">✕</button></h3><div id="skillList"></div></div>
+<div class="win" id="craftWin"><h3>🔨 제작 <button class="x" data-close="craftWin">✕</button></h3><div class="tabs" id="craftTabs"></div><div id="craftList"></div></div>
+<div class="win" id="storageWin"><h3><span id="stoTitle">📦 보관함</span><button class="x" data-close="storageWin">✕</button></h3><div class="small">보관함</div><div class="grid6" id="stoBox"></div><div class="small" style="margin-top:8px">내 가방 (클릭해서 넣기)</div><div class="grid6" id="stoInv"></div></div>
+<div class="win" id="stallWin"><h3><span id="stallTitle">🏪 노점</span><button class="x" data-close="stallWin">✕</button></h3><div id="stallList"></div><div id="stallOwner"></div></div>
+<div class="win" id="boardWin"><h3><span id="boardTitle">📋 공동 프로젝트</span><button class="x" data-close="boardWin">✕</button></h3><div id="boardBody"></div></div>
+<div class="win" id="chronWin"><h3>🏛️ 세계 연대기 <button class="x" data-close="chronWin">✕</button></h3><div class="tabs" id="chronTabs"></div><div id="chronBody"></div></div>
+<div class="win" id="claimWin"><h3>🚩 영토 <button class="x" data-close="claimWin">✕</button></h3><div id="claimBody"></div></div>
 <div class="win" id="questWin"><h3>📜 퀘스트 <button class="x" data-close="questWin">✕</button></h3><div id="questList"></div></div>
 <div class="win" id="deathWin"><h3 style="justify-content:center">💀 쓰러졌습니다</h3><div id="deathText"></div><br><button data-close="deathWin">다시 일어나기</button></div>
 <div class="win" id="helpWin"><h3>❓ 도움말 <button class="x" data-close="helpWin">✕</button></h3>
   <b>조작</b><br>
   WASD/방향키 이동 · 마우스 클릭 또는 스페이스 공격 · E 대화/조사/상자 열기<br>
-  I 가방 · Q 퀘스트 · K 스킬 · M 미니맵 · 1~5 퀵슬롯 · Z X C V 스킬(마우스 방향) · Enter 채팅 · 마우스 휠 확대/축소<br><br>
-  <b>팁</b><br>
+  I 가방 · Q 퀘스트 · K 스킬 · B 건축 · F 제작 · H 연대기 · M 미니맵 · 1~5 퀵슬롯 · Z X C V 스킬(마우스 방향) · Enter 채팅 · 마우스 휠 확대/축소<br><br>
+  <b>이 세계는 모두가 함께 바꿔요</b><br>나무를 베면 그루터기만 남고 시간이 지나야 다시 자라요. 한 종류 몬스터만 잡으면 멸종하고, 아무도 안 잡으면 불어나서 마을을 침공해요. 상점 시세는 모두의 거래로 오르내리고, 공동 프로젝트는 모두가 재료를 모아야 완성돼요. 영토 깃발이 없는 집과 보관함은 누구나 부술 수 있어요. 다른 모험가를 해치면 현상수배범이 돼요. 모든 큰 사건은 🏛️ 세계 연대기에 영원히 남아요.<br><br><b>팁</b><br>
   모닥불 옆에서는 체력이 빨리 회복돼요. 밤에는 유령이 깨어나고 몬스터가 더 멀리서 알아봐요.<br>
   보랏빛 포탈에 들어가면 어딘가로 순간이동해요. 안전 구역(마을)에서는 몬스터가 공격하지 않아요.<br><br>
   <b>운영자</b><br>

@@ -68,22 +68,26 @@ socket.on('welcome', w => {
   $('#login').classList.add('hidden'); for (const id of ['#hud', '#topbtns', '#mini', '#hotbar', '#chat']) $(id).classList.remove('hidden');
   buildMini(); updateHUD(); addLog({ sys: 1, text: '📢 ' + (defs.settings.motd || '') });
   addLog({ sys: 1, text: '도움말은 ❓ 버튼! E로 NPC와 대화해 보세요.' });
-  if (G.onWelcome) G.onWelcome();
+  if (G.onWelcome) G.onWelcome(); renderWorldbar();
 });
 socket.on('me', m => { const lvUp = me && m.lv > me.lv; me = m; updateHUD(); if ($('#invWin').classList.contains('show')) renderInv(); if ($('#questWin').classList.contains('show')) renderQuests(); if ($('#skillWin').classList.contains('show')) renderSkills(); skKey = ''; if (shopNpc && shopMode === 'sell') renderShop(); if (G.onMe) G.onMe(); void lvUp; });
 socket.on('state', s => {
   wt = s.wt; const seen = new Set();
-  for (const a of s.P) { const [sid, name, x, y, dir, mv, hp, mhp, lv, lk, wep, adm, atkT, skin, castT, castSk] = a; seen.add(sid); if (sid === myId) { if (me) { if (hp < me.hp) myHurt = performance.now(); me.hp = hp; } continue; } let p = players.get(sid); if (!p) { p = { x, y }; players.set(sid, p); } if (p.hp != null && hp < p.hp) p.hurtAt = performance.now(); if (castT && castT !== p.castT) { p.castT = castT; p.castAt = performance.now(); p.castSk = castSk; } Object.assign(p, { sid, name, tx: x, ty: y, dir, mv, hp, mhp, lv, look: lk, wep, adm, skin }); if (atkT && atkT !== p.atkT) { p.atkT = atkT; p.swingAt = performance.now(); } }
+  for (const a of s.P) { const [sid, name, x, y, dir, mv, hp, mhp, lv, lk, wep, adm, atkT, skin, castT, castSk, outlaw, karma] = a; seen.add(sid); if (sid === myId) { if (me) { if (hp < me.hp) myHurt = performance.now(); me.hp = hp; } continue; } let p = players.get(sid); if (!p) { p = { x, y }; players.set(sid, p); } if (p.hp != null && hp < p.hp) p.hurtAt = performance.now(); if (castT && castT !== p.castT) { p.castT = castT; p.castAt = performance.now(); p.castSk = castSk; } Object.assign(p, { sid, name, tx: x, ty: y, dir, mv, hp, mhp, lv, look: lk, wep, adm, skin, outlaw, karma }); if (atkT && atkT !== p.atkT) { p.atkT = atkT; p.swingAt = performance.now(); } }
   for (const k of players.keys()) if (!seen.has(k)) players.delete(k);
   const ms = new Set(); for (const a of s.M) { const [id, d, x, y, hp, dir, mv, agg, atkS, skS] = a; ms.add(id); let m = mons.get(id); if (!m) { m = { x, y, born: performance.now(), atkS, skS }; mons.set(id, m); } if (atkS && atkS !== m.atkS) m.atkAt = performance.now(); if (skS && skS !== m.skS) m.skAt = performance.now(); Object.assign(m, { id, d, tx: x, ty: y, hp, dir, mv, agg, atkS, skS }); }
   for (const k of mons.keys()) if (!ms.has(k)) mons.delete(k);
   projs = s.Pr; drops = s.D;
 });
 socket.on('left', sid => players.delete(sid));
+socket.on('market', m => { defs.market = m.m; defs.looted = m.looted; if (shopNpc) renderShop(); });
+socket.on('world', w => { defs.world = w; renderWorldbar(); });
+socket.on('chron', e => { (defs.chron = defs.chron || []).push(e); addLog({ sys: 1, text: e.ic + ' ' + e.txt }); if ($('#chronWin').classList.contains('show')) socket.emit('getChron'); });
+socket.on('storageData', d => renderStorage(d)); socket.on('stallData', d => renderStall(d)); socket.on('chronData', d => renderChron(d));
 socket.on('tiles', o => { for (const [i, t] of o.g || []) { MAP.ground[i] = t; miniPix(i); } for (const [i, t] of o.d || []) { MAP.deco[i] = t; miniPix(i); } });
 socket.on('meta', o => { if (o.m) MAP.meta[o.i] = o.m; else delete MAP.meta[o.i]; });
 socket.on('map', m => { MAP = m; buildMini(); });
-socket.on('defs', o => { defs[o.k] = o.v; if (o.k === 'tileDefs' || o.k === 'objDefs') setTimeout(buildMini, 300); if (o.k === 'settings') { document.title = defs.settings.worldName; } if (G.onDefs) G.onDefs(o.k); });
+socket.on('defs', o => { defs[o.k] = o.v; if (o.k === 'projects' && boardPid && $('#boardWin').classList.contains('show')) openBoard(boardPid); if (o.k === 'recipes' && $('#craftWin').classList.contains('show')) renderCraft(); if (o.k === 'tileDefs' || o.k === 'objDefs') setTimeout(buildMini, 300); if (o.k === 'settings') { document.title = defs.settings.worldName; } if (G.onDefs) G.onDefs(o.k); });
 socket.on('teleport', t => { pos.x = t.x; pos.y = t.y; if (t.fx) burst(t.x, t.y, ['#b06bff', '#ff7af0', '#5ad1ff'], 30); });
 socket.on('toast', t => toast(t.msg, t.color));
 socket.on('chat', addLog);
@@ -107,6 +111,7 @@ socket.on('fx', f => {
   else if (f.t === 'gold') fxs.push({ x: f.x, y: f.y, text: '+' + f.v + 'G', col: '#ffd45a', t0: now });
   else if (f.t === 'die') { const d = defs.monDefs[f.d]; const da = d && d.anims && d.anims.die; if (da) ghosts.push({ a: da, x: f.x, y: f.y + 0.45, t0: now, w: (+d.size || 1) * (da.sc || 1), flip: d.faceLeft ? f.dir > 0 : f.dir < 0 }); else burst(f.x, f.y, ['#ffffff', '#d8d0ff', '#a898d8'], 14 * (f.size || 1)); }
   else if (f.t === 'lvl') { fxs.push({ x: f.x, y: f.y - 1, text: 'LEVEL UP!', col: '#ffd45a', t0: now, big: 1 }); burst(f.x, f.y, ['#ffd45a', '#fff0a0', '#ffffff'], 40); }
+  else if (f.t === 'chip') { if (f.i != null) objShake.set(f.i, now); const C = { tree: ['#8a5a33', '#3f9a42', '#c89058'], pine: ['#6b4426', '#2b7a45'], palm: ['#8a6235', '#3a9a3a'], dead: ['#6b5a4c'], stump: ['#c8a070', '#8a5a33'], rock: ['#9aa0a8', '#6a7078', '#ffffff'], crystal: ['#5ae0ff', '#e8fdff'], bush: ['#3f9a44', '#d8304a'], tallgrass: ['#5ab84a', '#86d66a'], flowers: ['#ff8ab0', '#ffe14a'], crop3: ['#e8c040', '#ffe080'], craft: ['#ffffff', '#ffd45a', '#9fe2ff'] }[f.o] || ['#a0703c', '#c89058', '#888']; burst(f.x, f.y, C, 7); }
   else if (f.t === 'claw') burst(f.x, f.y - 0.3, ['#ff5a5a', '#ff9a9a'], 6);
   else if (f.t === 'chest') burst(f.x, f.y, ['#ffd45a', '#fff0a0'], 20);
 });
@@ -127,7 +132,7 @@ function typing() { const a = document.activeElement; return a && (a.tagName ===
 addEventListener('keydown', e => {
   if (!me) return;
   if (e.key === 'Enter') { const ci = $('#chatIn'); if (document.activeElement === ci) { if (ci.value.trim()) socket.emit('chat', ci.value); ci.value = ''; ci.blur(); ci.style.display = 'none'; } else if (!typing()) { ci.style.display = 'block'; ci.focus(); } e.preventDefault(); return; }
-  if (e.key === 'Escape') { for (const w of document.querySelectorAll('.win.show')) w.classList.remove('show'); shopNpc = null; $('#chatIn').blur(); if (G.cancelTool) G.cancelTool(); return; }
+  if (e.key === 'Escape') { if (G.buildMode) toggleBuild(); for (const w of document.querySelectorAll('.win.show')) w.classList.remove('show'); shopNpc = null; $('#chatIn').blur(); if (G.cancelTool) G.cancelTool(); return; }
   if (typing()) return;
   keys[e.code] = true;
   if (e.code === 'Space') { e.preventDefault(); attack(); }
@@ -138,16 +143,18 @@ addEventListener('keydown', e => {
   if (e.code === 'Backquote' && G.toggleAdmin) G.toggleAdmin();
   const SK = { KeyZ: 0, KeyX: 1, KeyC: 2, KeyV: 3 }; if (e.code in SK) castSkill(SK[e.code]);
   if (e.code === 'KeyK') toggleWin('skillWin', renderSkills);
+  if (e.code === 'KeyB') toggleBuild(); if (e.code === 'KeyF') toggleWin('craftWin', renderCraft); if (e.code === 'KeyH') openChron();
   if (/^Digit[1-5]$/.test(e.code)) { const h = hotbarItems()[+e.code.slice(5) - 1]; if (h) socket.emit('useItem', { slot: h.slot }); }
 });
 addEventListener('keyup', e => { keys[e.code] = false; });
 addEventListener('blur', () => { for (const k in keys) keys[k] = false; });
 function screenToWorld(sx, sy) { return { x: (sx * D - cvs.width / 2) / TS + cam.x, y: (sy * D - cvs.height / 2) / TS + cam.y }; }
 G.screenToWorld = screenToWorld;
-cvs.addEventListener('mousemove', e => { mouse.x = e.clientX; mouse.y = e.clientY; if (G.tool && G.toolMove) G.toolMove(screenToWorld(e.clientX, e.clientY), e); });
+cvs.addEventListener('mousemove', e => { mouse.x = e.clientX; mouse.y = e.clientY; if (mouse.down && G.buildMode && buildSlot >= 0 && !G.tool) placeAt(screenToWorld(e.clientX, e.clientY), true); if (G.tool && G.toolMove) G.toolMove(screenToWorld(e.clientX, e.clientY), e); });
 cvs.addEventListener('mousedown', e => {
   if (!me) return; mouse.down = true; const w = screenToWorld(e.clientX, e.clientY);
   if (G.tool && G.toolDown) { G.toolDown(w, e); return; }
+  if (G.buildMode) { if (e.button === 2) { buildSlot = -1; renderBuild(); return; } if (buildSlot >= 0) { placeAt(w); return; } }
   if (e.button === 2) return;
   // NPC 클릭 = 대화
   for (const n of Object.values(defs.npcs)) if (Math.abs(n.x + 0.5 - w.x) < 0.6 && Math.abs(n.y + 0.3 - w.y) < 0.8 && Math.hypot(n.x + 0.5 - pos.x, n.y + 0.5 - pos.y) < 3) { openNpc(n); return; }
@@ -201,13 +208,20 @@ function interact() {
   for (let y = ty - 2; y <= ty + 2; y++) for (let x = tx - 2; x <= tx + 2; x++) {
     if (x < 0 || y < 0 || x >= MAP.W || y >= MAP.H) continue; const i = y * MAP.W + x; const o = oDef(MAP.deco[i]); const mt = MAP.meta[i];
     if (!o && !mt) continue; const d = Math.hypot(x + 0.5 - pos.x, y + 0.5 - pos.y); if (d >= bd) continue;
-    if (o && o.kind === 'chest') { bd = d; best = { t: 'chest', i }; }
+    if (o && ['chest', 'storage', 'stall', 'bed', 'board', 'monument', 'claim', 'rubble'].includes(o.kind)) { bd = d; best = { t: o.kind, i, mt }; }
     else if (mt && mt.text) { bd = d; best = { t: 'sign', text: mt.text }; }
   }
   if (!best) return toast('주변에 상호작용할 것이 없어요');
   if (best.t === 'npc') openNpc(best.n);
   else if (best.t === 'chest') socket.emit('openChest', { i: best.i });
   else if (best.t === 'sign') { $('#signText').textContent = best.text; openWin('signWin'); }
+  else if (best.t === 'storage') socket.emit('storage', { i: best.i, act: 'open' });
+  else if (best.t === 'stall') socket.emit('stall', { i: best.i, act: 'view' });
+  else if (best.t === 'bed') socket.emit('bed', { i: best.i });
+  else if (best.t === 'board') { if (best.mt && best.mt.project) openBoard(best.mt.project); else toast('연결된 프로젝트가 없어요'); }
+  else if (best.t === 'monument') openChron();
+  else if (best.t === 'claim') openClaim(best.mt && best.mt.claim);
+  else if (best.t === 'rubble') { if (confirm('부서진 시설을 고칠까요? (나무 2, 돌 1)')) socket.emit('repair', { i: best.i }); }
 }
 
 // 모바일 조이스틱
@@ -225,7 +239,7 @@ G.openWin = openWin;
 document.addEventListener('click', e => { const c = e.target.closest('[data-close]'); if (c) { $('#' + c.dataset.close).classList.remove('show'); if (c.dataset.close === 'dlgWin') shopNpc = null; } });
 $('#bInv').onclick = () => toggleWin('invWin', renderInv); $('#bQuest').onclick = () => toggleWin('questWin', renderQuests);
 $('#bMap').onclick = () => { miniMode = (miniMode + 1) % 3; $('#mini').classList.toggle('hidden', miniMode === 0); };
-$('#bHelp').onclick = () => toggleWin('helpWin'); $('#bSkill').onclick = () => toggleWin('skillWin', renderSkills);
+$('#bHelp').onclick = () => toggleWin('helpWin'); $('#bSkill').onclick = () => toggleWin('skillWin', renderSkills); $('#bBuild').onclick = () => toggleBuild(); $('#bCraft').onclick = () => toggleWin('craftWin', renderCraft); $('#bChron').onclick = () => openChron();
 
 // ---------------- HUD ----------------
 function updateHUD() {
@@ -313,10 +327,13 @@ function showLine() {
 }
 function showLineBtns() { if (dlgNpc) { const l = dlgLine; showLine(); dlgLine = l; } }
 function rewardText(Q) { const r = []; if (Q.rItem && defs.items[Q.rItem]) r.push(defs.items[Q.rItem].name); if (+Q.rGold) r.push(Q.rGold + 'G'); if (+Q.rExp) r.push('EXP ' + Q.rExp); return r.join(', ') || '감사의 마음'; }
+function priceBuy(it) { const s0 = (defs.market || {})[it.id] || 0; return Math.max(1, Math.round((+it.price || 0) * clamp(1 - s0 * 0.015, 0.5, 2.5) * (defs.looted ? 1.5 : 1))); }
+function priceSell(it) { const s0 = (defs.market || {})[it.id] || 0; return Math.max(0, Math.floor((+it.price || 0) / 2 * clamp(1 - s0 * 0.02, 0.2, 1.5))); }
+const trend = (v, base) => v > base * 1.05 ? ' <span style="color:#ff7a7a">▲</span>' : v < base * 0.95 ? ' <span style="color:#7ae0ff">▼</span>' : '';
 function renderShop() {
   const el = $('#shopList'); el.innerHTML = ''; const n = shopNpc; if (!n) return;
-  if (shopMode === 'buy') for (const id of n.shop) { const it = defs.items[id]; if (!it) continue; const r = document.createElement('div'); r.className = 'shopRow'; r.appendChild(itemIcon(id)); r.insertAdjacentHTML('beforeend', `<span class="nm c-${it.rarity}">${esc(it.name)}</span><span>💰${it.price}</span>`); const b = document.createElement('button'); b.textContent = '구매'; b.onclick = () => socket.emit('buy', { npc: n.id, item: id }); r.appendChild(b); tipOn(r, id); el.appendChild(r); }
-  else { if (!me.inv.length) el.innerHTML = '<div class="small">팔 물건이 없어요</div>'; me.inv.forEach((e, i) => { const it = defs.items[e.id]; const r = document.createElement('div'); r.className = 'shopRow'; r.appendChild(itemIcon(e.id)); r.insertAdjacentHTML('beforeend', `<span class="nm">${it ? esc(it.name) : '?'} ${e.n > 1 ? 'x' + e.n : ''}</span><span>💰${Math.floor((it ? it.price : 0) / 2)}</span>`); const b = document.createElement('button'); b.textContent = '판매'; b.onclick = () => socket.emit('sell', { npc: n.id, slot: i }); r.appendChild(b); el.appendChild(r); }); }
+  if (shopMode === 'buy') for (const id of n.shop) { const it = defs.items[id]; if (!it) continue; const r = document.createElement('div'); r.className = 'shopRow'; r.appendChild(itemIcon(id)); const pb = priceBuy(it); r.insertAdjacentHTML('beforeend', `<span class="nm c-${it.rarity}">${esc(it.name)}</span><span>💰${pb}${trend(pb, it.price)}</span>`); const b = document.createElement('button'); b.textContent = '구매'; b.onclick = () => socket.emit('buy', { npc: n.id, item: id }); r.appendChild(b); tipOn(r, id); el.appendChild(r); }
+  else { if (!me.inv.length) el.innerHTML = '<div class="small">팔 물건이 없어요</div>'; me.inv.forEach((e, i) => { const it = defs.items[e.id]; const r = document.createElement('div'); r.className = 'shopRow'; r.appendChild(itemIcon(e.id)); r.insertAdjacentHTML('beforeend', `<span class="nm">${it ? esc(it.name) : '?'} ${e.n > 1 ? 'x' + e.n : ''}</span><span>💰${it ? priceSell(it) : 0}${it ? trend(priceSell(it), Math.floor(it.price / 2)) : ''}</span>`); const b = document.createElement('button'); b.textContent = '판매'; b.onclick = () => socket.emit('sell', { npc: n.id, slot: i }); r.appendChild(b); el.appendChild(r); }); }
 }
 
 // ---------------- 미니맵 ----------------
@@ -328,7 +345,10 @@ function colorOf(id, isObj) {
   const [c, x] = ART.cv(4, 4); x.imageSmoothingEnabled = true; x.drawImage(im, 0, isObj ? Math.max(0, (im.height || 16) - (im.width || 16)) : 0, im.width || 16, im.width || 16, 0, 0, 4, 4); const d = x.getImageData(0, 0, 4, 4).data; let r = 0, g = 0, b = 0, n = 0; for (let i = 0; i < 64; i += 4) if (d[i + 3] > 100) { r += d[i]; g += d[i + 1]; b += d[i + 2]; n++; }
   const v = n ? [r / n, g / n, b / n] : null; if (!v) return isObj ? null : [0, 0, 0]; avgCol[k] = v; return v;
 }
-function buildMini() { if (!MAP) return; for (const k in avgCol) if (!k.startsWith('t:') || !BT[k.slice(2)]) delete avgCol[k]; const [c, x] = ART.cv(MAP.W, MAP.H); miniBase = c; miniData = x.createImageData(MAP.W, MAP.H); for (let i = 0; i < MAP.W * MAP.H; i++) miniPix(i, true); x.putImageData(miniData, 0, 0); }
+let tintCv = null; const objShake = new Map(); G.objShake = objShake;
+function buildTint() { const [c, x] = ART.cv(MAP.W, MAP.H); const d = x.createImageData(MAP.W, MAP.H); const n = (X, Y, sc, s) => { const xi = Math.floor(X / sc), yi = Math.floor(Y / sc), fx = X / sc - xi, fy = Y / sc - yi; const h = (a, b) => ART.hashi(a, b, s); const sm = t => t * t * (3 - 2 * t); const a = h(xi, yi), b = h(xi + 1, yi), cc = h(xi, yi + 1), dd = h(xi + 1, yi + 1); return a + (b - a) * sm(fx) + (cc - a) * sm(fy) + (a - b - cc + dd) * sm(fx) * sm(fy); };
+  for (let y = 0; y < MAP.H; y++) for (let X = 0; X < MAP.W; X++) { const v = n(X, y, 7, 1) * 0.65 + n(X, y, 3, 2) * 0.35; const g = 128 + (v - 0.5) * 110; const i = (y * MAP.W + X) * 4; d.data[i] = g; d.data[i + 1] = g + (v - 0.5) * 20; d.data[i + 2] = g - (v - 0.5) * 20; d.data[i + 3] = 255; } x.putImageData(d, 0, 0); tintCv = c; }
+function buildMini() { if (!MAP) return; buildTint(); for (const k in avgCol) if (!k.startsWith('t:') || !BT[k.slice(2)]) delete avgCol[k]; const [c, x] = ART.cv(MAP.W, MAP.H); miniBase = c; miniData = x.createImageData(MAP.W, MAP.H); for (let i = 0; i < MAP.W * MAP.H; i++) miniPix(i, true); x.putImageData(miniData, 0, 0); }
 function miniPix(i, bulk) {
   if (!miniData) return; let c = colorOf(MAP.ground[i]); const o = MAP.deco[i]; if (o) { const oc = colorOf(o, true); if (oc) c = [c[0] * 0.4 + oc[0] * 0.6, c[1] * 0.4 + oc[1] * 0.6, c[2] * 0.4 + oc[2] * 0.6]; }
   const d = miniData.data; d[i * 4] = c[0]; d[i * 4 + 1] = c[1]; d[i * 4 + 2] = c[2]; d[i * 4 + 3] = 255;
@@ -409,23 +429,30 @@ function render(now) {
   // 지형
   for (let ty = Math.max(0, y0); ty <= Math.min(MAP.H - 1, y1); ty++) for (let tx = Math.max(0, x0); tx <= Math.min(MAP.W - 1, x1); tx++) {
     const i = ty * MAP.W + tx, id = MAP.ground[i]; let im;
-    if (BT[id]) im = ART.tile(id, (ART.hashi(tx, ty, 7) * 4) | 0, id === 'swamp' || id === 'void' ? f2 : f4);
+    if (BT[id]) im = ART.tile(id, (ART.hashi(tx, ty, 7) * 8) | 0, id === 'swamp' || id === 'void' ? f2 : f4);
     else { const d = defs.tileDefs[id]; im = d ? (d.anims && d.anims.idle ? animSrc(d.anims.idle, now + (tx * 37 + ty * 91) % 400) : ART.src(d.img)) : null; if (d && +d.light) lights.push([tx + 0.5, ty + 0.5, 2, '#ffd27a']); }
     const sx = ox + tx * TS, sy = oy + ty * TS;
     if (im) ctx.drawImage(im, sx, sy, TS, TS); else { ctx.fillStyle = '#555'; ctx.fillRect(sx, sy, TS, TS); }
-    if (id === 'water' || id === 'deep') { const e = 2 * Math.max(1, Math.round(TS / 24)); ctx.fillStyle = 'rgba(220,245,255,0.55)';
-      const g = (x, y) => (x < 0 || y < 0 || x >= MAP.W || y >= MAP.H) ? 1 : WATERY[MAP.ground[y * MAP.W + x]];
-      if (!g(tx, ty - 1)) ctx.fillRect(sx, sy, TS, e); if (!g(tx, ty + 1)) ctx.fillRect(sx, sy + TS - e, TS, e); if (!g(tx - 1, ty)) ctx.fillRect(sx, sy, e, TS); if (!g(tx + 1, ty)) ctx.fillRect(sx + TS - e, sy, e, TS); }
-    if (id === 'deep' && WATERY[MAP.ground[i - MAP.W]] && MAP.ground[i - MAP.W] === 'water') { ctx.fillStyle = 'rgba(30,70,140,0.5)'; ctx.fillRect(sx, sy, TS, 2 * D); }
+    // 지형 경계 블렌딩: 더 높은 지형이 자연스럽게 번져 들어옴
+    const p0 = ART.PRI[id];
+    if (p0 !== undefined) { const nb = []; let any = false; for (let d = 0; d < 8; d++) { const [dx, dy] = ART.DIRS[d]; const xx = tx + dx, yy = ty + dy; const t = (xx < 0 || yy < 0 || xx >= MAP.W || yy >= MAP.H) ? id : MAP.ground[yy * MAP.W + xx]; nb.push(t); if (ART.PRI[t] > p0) any = true; }
+      if (any) { const seen = []; for (const t of nb) if (ART.PRI[t] > p0 && !seen.includes(t)) seen.push(t); seen.sort((a, b) => ART.PRI[a] - ART.PRI[b]);
+        for (const X of seen) { let m = 0; for (let d = 0; d < 4; d++) if (nb[d] === X) m |= 1 << d; const cn = [[4, 0, 1], [5, 1, 2], [6, 2, 3], [7, 3, 0]]; for (const [c, a, b] of cn) if (nb[c] === X && nb[a] !== X && nb[b] !== X) m |= 1 << c;
+          if (m) ctx.drawImage(ART.edge(X, m, f4, id === 'water' || id === 'deep'), sx, sy, TS, TS); } } }
     if (id === 'lava' && (tx + ty) % 2 === 0) lights.push([tx + 0.5, ty + 0.5, 1.6, '#ff7a2a']);
   }
+  // 넓은 범위 색 얼룩 (반복 느낌 제거)
+  if (tintCv) { ctx.save(); ctx.globalCompositeOperation = 'soft-light'; ctx.globalAlpha = 0.55; ctx.imageSmoothingEnabled = true; ctx.drawImage(tintCv, ox, oy, MAP.W * TS, MAP.H * TS); ctx.restore(); ctx.imageSmoothingEnabled = false; }
+  // 오브젝트 그림자
+  ctx.fillStyle = 'rgba(20,10,40,0.28)';
+  for (let ty = Math.max(0, y0); ty <= Math.min(MAP.H - 1, y1); ty++) for (let tx = Math.max(0, x0); tx <= Math.min(MAP.W - 1, x1); tx++) { const o = MAP.deco[ty * MAP.W + tx]; const r = o && ART.SHADOW[o]; if (!r) continue; ctx.beginPath(); ctx.ellipse(ox + (tx + 0.5) * TS + TS * 0.08, oy + (ty + 0.88) * TS, r * TS, r * TS * 0.38, 0, 0, 7); ctx.fill(); }
   // 정렬 그리기 목록
   const list = [];
   for (let ty = Math.max(0, y0); ty <= Math.min(MAP.H - 1, y1); ty++) for (let tx = Math.max(0, x0); tx <= Math.min(MAP.W - 1, x1); tx++) {
     const i = ty * MAP.W + tx, o = MAP.deco[i]; if (!o) continue; const od = oDef(o); if (!od) continue;
     if (+od.light) lights.push([tx + 0.5, ty + 0.3, [0, 2.2, 3.4, 5][+od.light] || 2.2, o === 'portal' ? '#b06bff' : o === 'crystal' ? '#5ae0ff' : '#ffc46a']);
     list.push({ y: ty + 0.99, f: () => {
-      if (BO[o]) { let k = o; if (o === 'chest' && me.opened && me.opened[i]) k = 'chest_open'; const im = ART.obj(k, f4); const tall = ART.TALL[o]; ctx.drawImage(im, ox + tx * TS, oy + (ty - (tall ? 1 : 0)) * TS, TS, tall ? TS * 2 : TS); if (o === 'tallgrass' || o === 'flowers') { } }
+      if (BO[o]) { let k = o; if (o === 'chest' && me.opened && me.opened[i]) k = 'chest_open'; const fr = (o === 'tree' || o === 'pine' || o === 'palm' || o === 'tallgrass') ? Math.floor(now / 420 + ART.hashi(tx, ty, 3) * 4) : f4; const im = ART.obj(k, fr); const px = TS / 16; const w = im.width * px, h = im.height * px; const sk = objShake.get(i); const jig = sk && now - sk < 200 ? Math.sin((now - sk) / 18) * px * 1.5 : 0; ctx.drawImage(im, Math.round(ox + (tx + 0.5) * TS - w / 2 + jig), oy + (ty + 1) * TS - h, w, h); }
       else { const im = od.anims && od.anims.idle ? animSrc(od.anims.idle, now + (tx * 53 + ty * 17) % 500) : ART.src(od.img); if (im) { const sc = +od.scale || 1; drawSprite(im, tx + 0.5, ty + 1, TS * sc); } }
     } });
   }
@@ -472,7 +499,10 @@ function render(now) {
     ctx.globalCompositeOperation = 'source-over';
     if (dk > 0.08 && dk < 0.65 && defs.settings.time !== 'night') { ctx.fillStyle = `rgba(255,120,50,${0.12 * Math.sin(dk / 0.74 * Math.PI)})`; ctx.fillRect(0, 0, W, H); }
   }
+  drawAmbient(now, dt_, dk);
   drawWeather(now, dt_);
+  const vg = ctx.createRadialGradient(W / 2, H / 2, Math.min(W, H) * 0.45, W / 2, H / 2, Math.max(W, H) * 0.75); vg.addColorStop(0, 'rgba(10,5,25,0)'); vg.addColorStop(1, `rgba(10,5,25,${0.35 + dk * 0.3})`); ctx.fillStyle = vg; ctx.fillRect(0, 0, W, H);
+  drawBuildGhost(now);
   if (G.drawOverlay) G.drawOverlay(ctx, now);
 }
 const tags = [];
@@ -505,7 +535,7 @@ function drawPlayer(p, now, mine) {
   if (p.dir !== 3) drawW();
   if (wsw && sw && now - sw.t < animDur(wsw) && !(mine && sw.ranged)) { const swi = animSrc(wsw, now - sw.t, false); if (swi) { const [sx, sy] = W2S(p.x + sw.ax * 0.7, p.y - 0.1 + sw.ay * 0.7); const w = TS * 1.6 * (wsw.sc || 1), h = w * (swi.height || swi.naturalHeight) / (swi.width || swi.naturalWidth); ctx.save(); ctx.translate(sx, sy); ctx.rotate(Math.atan2(sw.ay, sw.ax)); ctx.drawImage(swi, -w / 2, -h / 2, w, h); ctx.restore(); } }
   else if (swinging && !(mine && sw.ranged)) { const k = (now - sw.t) / 220; const [sx, sy] = W2S(p.x, p.y - 0.1); const base = Math.atan2(sw.ay, sw.ax); ctx.strokeStyle = `rgba(255,255,255,${0.8 * (1 - k)})`; ctx.lineWidth = TS * 0.12; ctx.beginPath(); ctx.arc(sx, sy, TS * 0.9, base - 0.9, base - 0.9 + 1.8 * Math.min(1, k * 1.6)); ctx.stroke(); }
-  if (r) tags.push(() => { const [sx] = W2S(p.x, 0); label(`${p.adm ? '👑' : ''}${p.name} Lv.${p.lv}`, sx, r.sy - 4 * D, mine ? '#ffd45a' : p.adm ? '#ffb23a' : '#ffffff', 9); if (!mine && p.hp < p.mhp) hpBar(sx, r.sy - 2 * D + 2 * D, TS * 0.8, p.hp / p.mhp, '#4ad86a');
+  if (r) tags.push(() => { const [sx] = W2S(p.x, 0); const ol = mine ? (me.outlaw || 0) > Date.now() : p.outlaw; const ka = mine ? me.karma : p.karma; const ttl = ol ? '☠' : ka >= 30 ? '[영웅] ' : ka >= 10 ? '[수호자] ' : ka <= -30 ? '[악당] ' : ''; label(`${p.adm ? '👑' : ''}${ttl}${p.name} Lv.${p.lv}`, sx, r.sy - 4 * D, ol ? '#ff4a4a' : mine ? '#ffd45a' : p.adm ? '#ffb23a' : '#ffffff', 9); if (!mine && p.hp < p.mhp) hpBar(sx, r.sy - 2 * D + 2 * D, TS * 0.8, p.hp / p.mhp, '#4ad86a');
     const b = bubbles.get(p.sid); if (b && b.until > now) { ctx.font = `${11 * D}px Galmuri11, sans-serif`; const tw = Math.min(ctx.measureText(b.text).width, 220 * D); const bx = sx - tw / 2 - 6 * D, by = r.sy - 34 * D; ctx.fillStyle = '#fffffff0'; ctx.fillRect(bx, by, tw + 12 * D, 18 * D); ctx.fillStyle = '#1a1424'; ctx.textAlign = 'center'; ctx.fillText(b.text.length > 30 ? b.text.slice(0, 30) + '…' : b.text, sx, by + 13 * D); } });
 }
 function drawNpc(n, now) {
@@ -550,7 +580,17 @@ function drawWeather(now, dt) {
   else if (w === 'sakura') { for (const p of weather) { p.y += 40 * D * p.s * dt; p.x += (Math.sin(now / 700 + p.r) * 40 + 30) * D * dt; if (p.y > H || p.x > W) { p.y = -5; p.x = Math.random() * W - 100; } ctx.fillStyle = p.s > 1 ? '#ffb8d0' : '#ff8ab8'; ctx.fillRect(p.x, p.y, 3 * D, 2 * D); } }
   else if (w === 'fog') { const g = ctx.createRadialGradient(W / 2, H / 2, H * 0.15, W / 2, H / 2, H * 0.8); g.addColorStop(0, 'rgba(200,210,220,0.05)'); g.addColorStop(1, 'rgba(200,210,220,0.75)'); ctx.fillStyle = g; ctx.fillRect(0, 0, W, H); }
 }
-let flashT = 0, dt_ = 0;
+let flashT = 0, dt_ = 0; const amb = [];
+function drawAmbient(now, dt, dk) {
+  if (!MAP) return; const W = cvs.width, H = cvs.height;
+  // 반딧불(밤, 풀숲 근처) / 낙엽(낮, 숲 근처)
+  if (amb.length < 40 && Math.random() < 0.5) { const wx = cam.x + (Math.random() - 0.5) * W / TS, wy = cam.y + (Math.random() - 0.5) * H / TS; const t = MAP.ground[Math.floor(wy) * MAP.W + Math.floor(wx)];
+    if (dk > 0.3 && (t === 'grass' || t === 'grass2' || t === 'swamp')) amb.push({ k: 'fly', x: wx, y: wy, t0: now, life: 4000 + Math.random() * 4000, ph: Math.random() * 6 });
+    else if (dk < 0.3) { const o = MAP.deco[Math.floor(wy) * MAP.W + Math.floor(wx)]; if (o === 'tree' || o === 'pine') amb.push({ k: 'leaf', x: wx, y: wy - 1.2, t0: now, life: 3000, ph: Math.random() * 6, c: o === 'pine' ? '#2b7a45' : Math.random() < 0.3 ? '#d8a040' : '#4aa84c' }); } }
+  for (let i = amb.length - 1; i >= 0; i--) { const a = amb[i]; const t = now - a.t0; if (t > a.life) { amb.splice(i, 1); continue; } const k = t / a.life;
+    if (a.k === 'fly') { a.x += Math.sin(now / 700 + a.ph) * dt * 0.4; a.y += Math.cos(now / 900 + a.ph) * dt * 0.3; const [sx, sy] = W2S(a.x, a.y); const al = Math.sin(k * Math.PI) * (0.5 + 0.5 * Math.sin(now / 200 + a.ph)); ctx.fillStyle = `rgba(200,255,120,${al * 0.35})`; ctx.beginPath(); ctx.arc(sx, sy, 5 * D, 0, 7); ctx.fill(); ctx.fillStyle = `rgba(240,255,180,${al})`; ctx.fillRect(sx - D, sy - D, 2 * D, 2 * D); }
+    else { a.x += (Math.sin(now / 300 + a.ph) * 0.8 + 0.3) * dt; a.y += 0.7 * dt; const [sx, sy] = W2S(a.x, a.y); ctx.globalAlpha = Math.min(1, (1 - k) * 2); ctx.fillStyle = a.c; const s = TS / 16; ctx.fillRect(sx, sy, 2 * s, s); ctx.globalAlpha = 1; } }
+}
 
 // 존 배너 & 보스바
 let zoneT = 0;
@@ -561,7 +601,7 @@ setInterval(() => {
   const bb = $('#bossbar'); if (boss) { const d = defs.monDefs[boss.d]; bb.style.display = 'block'; $('#bossName').textContent = '👑 ' + d.name + `  ${boss.hp} / ${d.hp}`; $('#bossI').style.width = clamp(boss.hp / d.hp * 100, 0, 100) + '%'; } else bb.style.display = 'none';
   updateHUDBuffs();
 }, 300);
-function updateHUDBuffs() { if (!me) return; const b = []; const now = Date.now(); if (me.buffs.atk > now) b.push(`💪공격↑ ${Math.ceil((me.buffs.atk - now) / 1000)}s`); if (me.buffs.spd > now) b.push(`💨속도↑ ${Math.ceil((me.buffs.spd - now) / 1000)}s`); if (me.god) b.push('😇무적·벽통과'); $('#buffs').textContent = b.join(' '); }
+function updateHUDBuffs() { if (!me) return; const b = []; const now = Date.now(); if (me.buffs.atk > now) b.push(`💪공격↑ ${Math.ceil((me.buffs.atk - now) / 1000)}s`); if (me.buffs.spd > now) b.push(`💨속도↑ ${Math.ceil((me.buffs.spd - now) / 1000)}s`); if (me.god) b.push('😇무적·벽통과'); if ((me.outlaw || 0) > now) b.push(`☠현상수배 ${Math.ceil((me.outlaw - now) / 60000)}분 · 현상금 ${me.bounty}G`); $('#buffs').textContent = b.join(' '); }
 
 // 메인 루프
 let lastT = performance.now(), miniT = 0;
@@ -572,3 +612,112 @@ function loop(now) {
   if (me && now - (G._skT || 0) > 100) { G._skT = now; renderSkillbar(); }
 }
 requestAnimationFrame(loop);
+
+// =============== MMO UI ===============
+let buildSlot = -1, lastPlace = -1, boardPid = null; G.buildMode = false;
+function toggleBuild() { G.buildMode = !G.buildMode; $('#buildbar').classList.toggle('hidden', !G.buildMode); if (G.buildMode) renderBuild(); else buildSlot = -1; }
+function renderBuild() {
+  if (!G.buildMode || !me) return; const el = $('#buildList'); el.innerHTML = ''; let any = false;
+  if (buildSlot >= 0) { const e = me.inv[buildSlot]; const it = e && defs.items[e.id]; if (!it || (it.type !== 'block' && it.type !== 'seed')) buildSlot = -1; }
+  me.inv.forEach((e, i) => { const it = defs.items[e.id]; if (!it || (it.type !== 'block' && it.type !== 'seed')) return; any = true; const s0 = document.createElement('div'); s0.className = 'slot' + (i === buildSlot ? ' sel' : ''); s0.appendChild(itemIcon(e.id)); s0.insertAdjacentHTML('beforeend', `<span class="n">${e.n}</span>`); s0.title = it.name; s0.onclick = () => { buildSlot = i; renderBuild(); }; el.appendChild(s0); });
+  if (!any) el.innerHTML = '<div class="small">놓을 수 있는 블록이 없어요. 🔨 제작(F)에서 나무 벽·바닥·깃발 등을 만들어 보세요. 씨앗은 밭 위에 심어요.</div>';
+}
+function canBuildC(x, y) { if (me.admin) return true; const z = zoneAt(x, y); if (z && z.safe) return false; for (const c of Object.values(defs.claims || {})) if (Math.abs(x - c.x) <= c.r && Math.abs(y - c.y) <= c.r) return c.owner === me.key || (c.friends || []).includes(me.key); return true; }
+function placeAt(w, drag) {
+  const tx = Math.floor(w.x), ty = Math.floor(w.y); if (tx < 0 || ty < 0 || tx >= MAP.W || ty >= MAP.H) return; const i = ty * MAP.W + tx; if (drag && i === lastPlace) return; lastPlace = i;
+  const e = me.inv[buildSlot]; const it = e && defs.items[e.id]; if (!it) return; if (Math.hypot(tx + 0.5 - pos.x, ty + 0.5 - pos.y) > 5.5) { if (!drag) toast('너무 멀어요'); return; }
+  let text; if ((it.place === 'sign' || (oDef(it.place) || {}).kind === 'sign') && !drag) { text = prompt('표지판에 쓸 말', ''); if (text == null) return; }
+  socket.emit('place', { slot: buildSlot, i, text });
+}
+function drawBuildGhost(now) {
+  if (!G.buildMode || !me || !MAP) return;
+  for (const c of Object.values(defs.claims || {})) { const [sx, sy] = W2S(c.x - c.r, c.y - c.r); const mine = c.owner === me.key || (c.friends || []).includes(me.key); ctx.strokeStyle = mine ? '#ffd45a' : '#ff5a5a'; ctx.setLineDash([6, 4]); ctx.lineWidth = 2 * D; ctx.strokeRect(sx, sy, (c.r * 2 + 1) * TS, (c.r * 2 + 1) * TS); ctx.setLineDash([]); ctx.fillStyle = mine ? 'rgba(255,212,90,0.06)' : 'rgba(255,90,90,0.08)'; ctx.fillRect(sx, sy, (c.r * 2 + 1) * TS, (c.r * 2 + 1) * TS); label('🚩 ' + c.name, sx + (c.r + 0.5) * TS, sy + 12 * D, mine ? '#ffd45a' : '#ff9a9a', 9); }
+  const e = me.inv[buildSlot]; const it = e && defs.items[e.id]; if (!it) return; const w = screenToWorld(mouse.x, mouse.y); const tx = Math.floor(w.x), ty = Math.floor(w.y); if (tx < 0 || ty < 0 || tx >= MAP.W || ty >= MAP.H) return;
+  const i = ty * MAP.W + tx; const isTile = String(it.place).startsWith('tile:'); const isSeed = it.type === 'seed';
+  let ok = Math.hypot(tx + 0.5 - pos.x, ty + 0.5 - pos.y) <= 5.5 && canBuildC(tx, ty);
+  if (isSeed) ok = ok && MAP.ground[i] === 'farm' && !MAP.deco[i]; else if (!isTile) ok = ok && !MAP.deco[i] && !tDef(MAP.ground[i]).solid;
+  const im = isSeed ? ART.obj('crop1') : isTile ? ART.tile(it.place.slice(5), 0, 0) : (BO[it.place] ? ART.obj(it.place, 0) : ART.src((defs.objDefs[it.place] || {}).img));
+  const sx = (tx - cam.x) * TS + cvs.width / 2, sy = (ty - cam.y) * TS + cvs.height / 2;
+  ctx.globalAlpha = 0.6; if (im) { const px = TS / 16; const ww = isTile ? TS : im.width * px, hh = isTile ? TS : im.height * px; ctx.drawImage(im, sx + TS / 2 - ww / 2, sy + TS - hh, ww, hh); } ctx.globalAlpha = 1;
+  ctx.strokeStyle = ok ? '#7ee787' : '#ff5a6a'; ctx.lineWidth = 2 * D; ctx.strokeRect(sx, sy, TS, TS); ctx.fillStyle = ok ? 'rgba(126,231,135,0.15)' : 'rgba(255,90,106,0.2)'; ctx.fillRect(sx, sy, TS, TS);
+}
+const _onMe = () => { if (G.buildMode) renderBuild(); if ($('#craftWin').classList.contains('show')) renderCraft(); };
+socket.on('me', () => setTimeout(_onMe, 0));
+// 제작
+let craftTab = 'all';
+const CT = [['all', '전체'], ['build', '🏗️ 건축'], ['gear', '⚔️ 장비'], ['use', '🧪 소모품'], ['etc', '📦 기타']];
+function nearStation(st) { if (!st) return true; const tx = Math.floor(pos.x), ty = Math.floor(pos.y); for (let y = ty - 3; y <= ty + 3; y++) for (let x = tx - 3; x <= tx + 3; x++) if (x >= 0 && y >= 0 && x < MAP.W && y < MAP.H && MAP.deco[y * MAP.W + x] === st) return true; return false; }
+function renderCraft() {
+  const tabs = $('#craftTabs'); tabs.innerHTML = ''; for (const [k, n] of CT) { const b = document.createElement('button'); b.textContent = n; if (k === craftTab) b.className = 'on'; b.onclick = () => { craftTab = k; renderCraft(); }; tabs.appendChild(b); }
+  const el = $('#craftList'); el.innerHTML = ''; const cnt = id => me.inv.filter(e => e.id === id).reduce((a, e) => a + e.n, 0);
+  const cat = it => it.type === 'block' || it.type === 'seed' ? 'build' : ['weapon', 'armor', 'helmet', 'boots', 'accessory'].includes(it.type) ? 'gear' : it.type === 'consumable' ? 'use' : 'etc';
+  const SN = { workbench: '작업대', anvil: '모루', campfire: '모닥불' };
+  const list = Object.values(defs.recipes || {}).filter(r => defs.items[r.out] && (craftTab === 'all' || cat(defs.items[r.out]) === craftTab));
+  list.sort((a, b) => (b.ins.every(x => cnt(x.id) >= x.n) ? 1 : 0) - (a.ins.every(x => cnt(x.id) >= x.n) ? 1 : 0));
+  for (const r of list) { const it = defs.items[r.out]; const can = r.ins.every(x => cnt(x.id) >= x.n); const st = nearStation(r.st);
+    const row = document.createElement('div'); row.className = 'rc'; row.appendChild(itemIcon(r.out)); tipOn(row.firstChild, r.out);
+    row.insertAdjacentHTML('beforeend', `<div class="ins"><span class="c-${it.rarity}" style="font-size:13px">${esc(it.name)}${r.n > 1 ? ' ×' + r.n : ''}</span>${r.st ? ` <span style="color:${st ? '#7ee787' : '#ffb23a'}">[${SN[r.st] || r.st}${st ? ' ✓' : ' 필요'}]</span>` : ''}<br>${r.ins.map(x => `<b class="${cnt(x.id) >= x.n ? '' : 'no'}">${esc((defs.items[x.id] || {}).name || '?')} ${cnt(x.id)}/${x.n}</b>`).join(' · ')}</div>`);
+    const b1 = document.createElement('button'); b1.textContent = '제작'; b1.disabled = !can || !st; b1.onclick = () => socket.emit('craft', { id: r.id, times: 1 }); row.appendChild(b1);
+    const b5 = document.createElement('button'); b5.textContent = '×5'; b5.disabled = !can || !st; b5.onclick = () => socket.emit('craft', { id: r.id, times: 5 }); row.appendChild(b5); el.appendChild(row); }
+  if (!list.length) el.innerHTML = '<div class="small">제작법이 없어요</div>';
+}
+// 보관함
+let stoI = -1;
+function renderStorage(d) {
+  stoI = d.i; $('#stoTitle').textContent = `📦 ${d.oname || ''}의 보관함`; const box = $('#stoBox'), inv = $('#stoInv'); box.innerHTML = ''; inv.innerHTML = '';
+  for (let k = 0; k < 20; k++) { const s0 = document.createElement('div'); s0.className = 'slot'; const e = d.items[k]; if (e) { s0.appendChild(itemIcon(e.id)); if (e.n > 1) s0.insertAdjacentHTML('beforeend', `<span class="n">${e.n}</span>`); s0.onclick = () => socket.emit('storage', { i: stoI, act: 'take', k }); tipOn(s0, e.id); } box.appendChild(s0); }
+  me.inv.forEach((e, k) => { const s0 = document.createElement('div'); s0.className = 'slot'; s0.appendChild(itemIcon(e.id)); if (e.n > 1) s0.insertAdjacentHTML('beforeend', `<span class="n">${e.n}</span>`); s0.onclick = () => socket.emit('storage', { i: stoI, act: 'put', slot: k }); tipOn(s0, e.id); inv.appendChild(s0); });
+  openWin('storageWin');
+}
+// 노점
+let stallI = -1;
+function renderStall(d) {
+  stallI = d.i; const st = d.st; const mine = st.owner === me.key; $('#stallTitle').textContent = `🏪 ${st.oname}의 노점`; const el = $('#stallList'); el.innerHTML = '';
+  if (!st.list.length) el.innerHTML = '<div class="small">진열된 물건이 없어요</div>';
+  st.list.forEach((e, k) => { const it = defs.items[e.id]; const r = document.createElement('div'); r.className = 'shopRow'; r.appendChild(itemIcon(e.id)); r.insertAdjacentHTML('beforeend', `<span class="nm ${it ? 'c-' + it.rarity : ''}">${it ? esc(it.name) : '?'} <span class="small">재고 ${e.n}</span></span><span>💰${e.price}</span>`); const b = document.createElement('button'); b.textContent = mine ? '회수' : '구매'; b.onclick = () => socket.emit('stall', { i: stallI, act: mine ? 'unlist' : 'buy', k }); r.appendChild(b); tipOn(r, e.id); el.appendChild(r); });
+  const ow = $('#stallOwner'); ow.innerHTML = '';
+  if (mine) { ow.innerHTML = `<h4 style="color:var(--acc);margin:10px 0 4px">내 물건 올리기 (판매 대금은 내가 접속 안 해도 들어와요)</h4><div class="row"><select id="stSel" style="flex:1">${me.inv.map((e, k) => `<option value="${k}">${esc((defs.items[e.id] || {}).name || '?')} ×${e.n}</option>`).join('')}</select><input type="number" id="stPrice" value="10" style="width:80px">G<button id="stAdd">올리기</button></div>`;
+    $('#stAdd').onclick = () => socket.emit('stall', { i: stallI, act: 'list', slot: +$('#stSel').value, price: +$('#stPrice').value });
+    $('#stSel').onchange = () => { const e = me.inv[+$('#stSel').value]; const it = e && defs.items[e.id]; if (it) $('#stPrice').value = Math.max(1, priceBuy(it)); }; }
+  openWin('stallWin');
+}
+// 공동 프로젝트
+function openBoard(pid) {
+  boardPid = pid; const pj = (defs.projects || {})[pid]; if (!pj) return toast('프로젝트가 사라졌어요'); $('#boardTitle').textContent = `📋 ${pj.name}${pj.done ? ' ✅ 완성' : ''}`;
+  const cnt = id => me.inv.filter(e => e.id === id).reduce((a, e) => a + e.n, 0); const el = $('#boardBody'); const e = pj.eff || {};
+  const eff = e.type === 'buff' ? `완성 시: ${e.min}분 동안 모두의 경험치 ×${e.exp}, 드랍 ×${e.drop}` : e.type === 'build' ? '완성 시: 세상에 새로운 것이 지어져요' : '';
+  el.innerHTML = `<div style="margin-bottom:8px;line-height:1.6">${esc(pj.desc || '')}</div><div class="small" style="color:var(--acc2)">${eff}${pj.repeat ? ' · 완성 1시간 뒤 다시 열려요' : ''}</div>`;
+  for (const n of pj.need) { const it = defs.items[n.id]; const h = Math.min(n.n, pj.have[n.id] || 0); const r = document.createElement('div'); r.className = 'rc'; r.appendChild(itemIcon(n.id)); r.insertAdjacentHTML('beforeend', `<div class="ins"><span style="font-size:13px">${it ? esc(it.name) : '?'} ${h} / ${n.n}</span> <span class="small">(내 가방 ${cnt(n.id)})</span><div class="pbar"><i style="width:${h / n.n * 100}%"></i></div></div>`);
+    if (!pj.done && h < n.n) for (const [t, v] of [['1', 1], ['10', 10], ['전부', 9999]]) { const b = document.createElement('button'); b.textContent = t; b.onclick = () => socket.emit('contribute', { project: pid, item: n.id, n: v }); r.appendChild(b); } el.appendChild(r); }
+  const top = Object.entries(pj.contrib || {}).sort((a, b) => b[1] - a[1]).slice(0, 5); if (top.length) el.insertAdjacentHTML('beforeend', `<div class="small" style="margin-top:8px">🙏 공헌자: ${top.map(([k, n]) => `${esc(k)}(${n})`).join(', ')}</div>`);
+  openWin('boardWin');
+}
+// 영토
+function openClaim(cid) {
+  const c = (defs.claims || {})[cid]; if (!c) return; const mine = c.owner === me.key || me.admin; const el = $('#claimBody');
+  el.innerHTML = `<div>주인: <b style="color:var(--acc)">${esc(c.name)}</b></div><div class="small">중심 (${c.x}, ${c.y}) · ${c.r * 2 + 1}×${c.r * 2 + 1}칸 · 세운 날 ${new Date(c.t).toLocaleDateString()}</div><div class="small" style="margin-top:6px">건축 허용 친구: ${(c.friends || []).map(f => esc(f)).join(', ') || '(없음)'}</div>`;
+  if (mine) { el.insertAdjacentHTML('beforeend', `<div class="row" style="margin-top:8px"><input id="cfName" placeholder="친구 이름" style="flex:1"><button id="cfAdd">추가</button><button id="cfDel" class="danger">제외</button></div><div class="small">깃발을 직접 부수면 영토가 사라져요.</div>`); $('#cfAdd').onclick = () => { socket.emit('claimFriend', { id: cid, name: $('#cfName').value }); setTimeout(() => openClaim(cid), 300); }; $('#cfDel').onclick = () => { socket.emit('claimFriend', { id: cid, name: $('#cfName').value, remove: 1 }); setTimeout(() => openClaim(cid), 300); }; }
+  openWin('claimWin');
+}
+// 세계 연대기
+let chronTab = 'chron', chronData = null;
+function openChron() { openWin('chronWin'); socket.emit('getChron'); }
+function renderChron(d) {
+  if (d) chronData = d; d = chronData; if (!d) return; const tabs = $('#chronTabs'); tabs.innerHTML = '';
+  for (const [k, n] of [['chron', '📜 연대기'], ['fame', '🏆 명예의 전당'], ['eco', '🌿 생태계'], ['world', '🌍 세계 상태']]) { const b = document.createElement('button'); b.textContent = n; if (k === chronTab) b.className = 'on'; b.onclick = () => { chronTab = k; renderChron(); }; tabs.appendChild(b); }
+  const el = $('#chronBody'); const fmt = t => { const x = new Date(t); return `${x.getMonth() + 1}/${x.getDate()} ${String(x.getHours()).padStart(2, '0')}:${String(x.getMinutes()).padStart(2, '0')}`; };
+  if (chronTab === 'chron') el.innerHTML = d.list.length ? d.list.slice().reverse().map(e => `<div class="ch"><span class="t">${fmt(e.t)}</span>${e.ic} ${esc(e.txt)}</div>`).join('') : '<div class="small">아직 아무 일도 일어나지 않았어요. 역사를 만들어 보세요!</div>';
+  else if (chronTab === 'fame') { const sec = (t, a, f = v => v) => `<div style="margin:6px 0"><b style="color:var(--acc)">${t}</b><br>${a.length ? a.map((x, i) => `${['🥇', '🥈', '🥉'][i] || (i + 1) + '.'} ${esc(x.name)} <span class="small">${f(x.v)}</span>`).join(' · ') : '<span class="small">-</span>'}</div>`;
+    const R = d.ranks; el.innerHTML = sec('⭐ 레벨', R.lv, v => 'Lv.' + Math.floor(v / 1e6)) + sec('⚔️ 사냥', R.kills, v => v + '마리') + sec('🙏 공헌', R.contrib) + sec('😇 선행', R.karma) + sec('😈 악명', R.villain, v => '-' + v) + sec('💰 부자', R.rich, v => v + 'G') + sec('🏗️ 건축', R.built, v => v + '블록') + sec('🏪 장사', R.sales, v => v + 'G'); }
+  else if (chronTab === 'eco') { el.innerHTML = '<div class="small">몬스터를 많이 잡으면 줄어들고, 아무도 안 잡으면 불어나요. 너무 불어나면 세계 위협도가 빨리 올라 침공이 와요.</div>';
+    for (const m of Object.values(defs.monDefs)) { const v = d.info.eco[m.id] == null ? 1 : d.info.eco[m.id]; const lab = v < 0.15 ? ['멸종', '#888'] : v < 0.3 ? ['멸종 위기', '#ff7a7a'] : v > 1.3 ? ['과잉 번식', '#ffb23a'] : ['안정', '#7ee787']; const r = document.createElement('div'); r.className = 'rc'; r.appendChild(iconCanvas(m.img, 32, 'mon'));
+      r.insertAdjacentHTML('beforeend', `<div class="ins"><span style="font-size:13px">${esc(m.name)}</span> <span style="color:${lab[1]}">${lab[0]}</span> <span class="small">${d.firsts[m.id] ? '· 최초 처치: ' + esc(d.firsts[m.id]) : '· 아직 아무도 못 잡음'}</span><div class="pbar"><i style="width:${v / 1.5 * 100}%;background:${lab[1]}"></i></div></div>`); el.appendChild(r); } }
+  else { const w = d.info; el.innerHTML = `<div style="line-height:2">☠️ 세계 위협도: <b>${w.threat.toFixed(0)}%</b> (100%가 되면 침공)<br>${w.inv ? `🔥 침공 진행 중: ${w.inv.sp} — ${w.inv.killed}/${w.inv.need}<br>` : ''}${w.buff ? `✨ 축복: 경험치 ×${w.buff.exp}, 드랍 ×${w.buff.drop} (${esc(w.buff.why || '')})<br>` : ''}${w.looted ? '💔 마을이 약탈당해 물가가 올랐어요<br>' : ''}👥 접속자 ${w.online}명<br>🚩 영토 ${Object.keys(defs.claims || {}).length}개<br><br>내 선행 점수: <b>${me.karma}</b> · 사냥 ${me.kills} · 공헌 ${me.contrib}${(me.outlaw || 0) > Date.now() ? `<br><span style="color:#ff5a5a">☠ 현상수배 중 (현상금 ${me.bounty}G)</span>` : ''}</div>`; }
+}
+// 세계 상태 바
+function renderWorldbar() {
+  const w = defs.world; if (!w || !me) return; $('#worldbar').classList.remove('hidden'); const now = Date.now();
+  if (w.inv) { $('#wbThreat').textContent = '🔥 침공!'; $('#wbI').style.width = clamp(w.inv.killed / w.inv.need * 100, 0, 100) + '%'; $('#wbI').style.background = 'linear-gradient(90deg,#7ee787,#3ab86a)'; $('#wbInfo').textContent = `${w.inv.sp} ${w.inv.killed}/${w.inv.need} · ${Math.max(0, Math.ceil((w.inv.until - now) / 1000))}초`; }
+  else { $('#wbThreat').textContent = '☠️ 위협도'; $('#wbI').style.width = w.threat + '%'; $('#wbI').style.background = ''; const parts = [`${Math.floor(w.threat)}%`]; if (w.buff && w.buff.until > now) parts.push(`✨×${w.buff.exp} ${Math.ceil((w.buff.until - now) / 60000)}분`); if (w.looted > now) parts.push('💔 약탈 후유증'); $('#wbInfo').textContent = parts.join(' · '); }
+}
+setInterval(renderWorldbar, 1000);

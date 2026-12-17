@@ -7,7 +7,7 @@
   let hover = null, drag = null, pending = { g: new Map(), d: new Map() };
   const chestCfg = { items: [], gold: 0, key: '' }; const spawnCfg = { r: 4, max: 3, respawn: 15, n: 1 };
   const zoneCfg = { name: '새로운 땅', sub: '', color: '#ffd45a', safe: 0 };
-  let portalTwoWay = true;
+  let portalTwoWay = true; zoneCfg.pvp = 0;
 
   // ---------- 로그인 / 토글 ----------
   G.toggleAdmin = () => {
@@ -20,13 +20,13 @@
   $('#admPwBtn').onclick = tryLogin; $('#admPw').addEventListener('keydown', e => { if (e.key === 'Enter') tryLogin(); });
   S.on('adminRes', r => { if (r.ok) { $('#adminLoginWin').classList.remove('show'); $('#admPw').value = ''; G.toast('👑 운영자 모드 활성화! 이제 월드를 만들 수 있어요', '#ffd45a'); setTimeout(() => { open = true; $('#admin').classList.add('show'); renderTab(); }, 100); } else $('#admPwErr').textContent = r.msg; });
   S.on('created', c => { G.toast('✅ 저장됨'); });
-  G.onDefs = k => { if (!open) return; const rel = { tile: ['tileDefs'], obj: ['objDefs', 'items'], mon: ['monDefs', 'items', 'spawns'], item: ['items'], skill: ['skills'], skin: ['skins'], npc: ['npcs', 'items', 'monDefs'], zone: ['spawns', 'zones', 'monDefs'], world: ['settings'], sheet: [] }[tab] || []; if (rel.includes(k) && G.renderList) G.renderList(); };
+  G.onDefs = k => { if (!open) return; const rel = { tile: ['tileDefs'], obj: ['objDefs', 'items'], mon: ['monDefs', 'items', 'spawns'], item: ['items'], skill: ['skills'], skin: ['skins'], craft: ['recipes', 'projects', 'claims', 'items'], npc: ['npcs', 'items', 'monDefs'], zone: ['spawns', 'zones', 'monDefs'], world: ['settings'], sheet: [] }[tab] || []; if (rel.includes(k) && G.renderList) G.renderList(); };
   G.onMe = () => { };
 
   // ---------- 탭 ----------
-  const TABS = [['tile', '🖌️ 타일'], ['obj', '🌲 오브젝트'], ['mon', '👾 몬스터'], ['item', '⚔️ 아이템'], ['skill', '✨ 스킬'], ['skin', '🧍 캐릭터'], ['npc', '🧙 NPC'], ['zone', '📍 스폰·구역'], ['world', '🌦️ 월드'], ['sheet', '💾 시트·백업']];
+  const TABS = [['tile', '🖌️ 타일'], ['obj', '🌲 오브젝트'], ['mon', '👾 몬스터'], ['item', '⚔️ 아이템'], ['skill', '✨ 스킬'], ['skin', '🧍 캐릭터'], ['craft', '🔨 제작·프로젝트'], ['npc', '🧙 NPC'], ['zone', '📍 스폰·구역'], ['world', '🌦️ 월드'], ['sheet', '💾 시트·백업']];
   function renderTabs() { const t = $('#admTabs'); t.innerHTML = ''; for (const [k, n] of TABS) { const b = document.createElement('button'); b.textContent = n; if (k === tab) b.className = 'on'; b.onclick = () => { tab = k; setTool(null); renderTab(); }; t.appendChild(b); } const c = document.createElement('button'); c.textContent = '✕'; c.className = 'danger'; c.onclick = () => G.toggleAdmin(); t.appendChild(c); }
-  function renderTab() { renderTabs(); G.renderList = null; const b = $('#admBody'); b.innerHTML = ''; ({ tile: tabTile, obj: tabObj, mon: tabMon, item: tabItem, skill: tabSkill, skin: tabSkin, npc: tabNpc, zone: tabZone, world: tabWorld, sheet: tabSheet })[tab](b); }
+  function renderTab() { renderTabs(); G.renderList = null; const b = $('#admBody'); b.innerHTML = ''; ({ tile: tabTile, obj: tabObj, mon: tabMon, item: tabItem, skill: tabSkill, skin: tabSkin, craft: tabCraft, npc: tabNpc, zone: tabZone, world: tabWorld, sheet: tabSheet })[tab](b); }
   function setTool(t, desc) { G.tool = t; drag = null; $('#admTool').textContent = t ? '🔧 ' + (desc || t.type) + '  (Esc: 취소)' : '도구 없음 — 맵 클릭은 공격'; $('#c').style.cursor = t ? 'cell' : 'crosshair'; }
   G.cancelTool = () => setTool(null);
   const h = (html) => { const d = document.createElement('div'); d.innerHTML = html; return d.firstElementChild; };
@@ -178,10 +178,12 @@
     b.appendChild(h('<h4>✨ 새 오브젝트 만들기</h4>'));
     const f = h(`<div class="form"><div class="row"><label>이름</label><input type="text" class="n" placeholder="예: 거대 버섯집"></div><div class="pk"></div>
       <div class="row"><label><input type="checkbox" class="solid" checked> 못 지나감</label><label>빛</label><select class="light">${opt(0, '없음')}${opt(1, '약하게')}${opt(2, '보통')}${opt(3, '강하게')}</select></div>
-      <div class="row"><label>기능</label><select class="kind">${opt('', '장식')}${opt('chest', '보물상자')}${opt('heal', '근처 회복')}${opt('portal', '포탈')}</select><label>크기</label><input type="number" class="sc" value="1" step="0.5" min="0.5" max="4"></div></div>`);
+      <div class="row"><label>기능</label><select class="kind">${opt('', '장식')}${opt('chest', '보물상자')}${opt('heal', '근처 회복')}${opt('portal', '포탈')}${opt('storage', '보관함')}${opt('bed', '침대(부활)')}${opt('stall', '노점')}${opt('board', '프로젝트 게시판')}${opt('monument', '연대기 비석')}${opt('station', '제작대')}</select><label>크기</label><input type="number" class="sc" value="1" step="0.5" min="0.5" max="4"></div>
+      <div class="small">⛏️ 채집 (때리면 아이템을 주고 사라졌다가 다시 생겨요)</div><div class="row"><select class="hi" style="flex:1">${itemOpts('', '(채집 안 됨)')}</select><input type="number" class="hmin" value="1" style="width:40px">~<input type="number" class="hmax" value="2" style="width:40px"></div>
+      <div class="row"><label>타격 수</label><input type="number" class="hh" value="3" style="width:45px"><label>재생(초)</label><input type="number" class="hr" value="300" style="width:60px"></div></div>`);
     const pk = imgPicker('obj', '', 32); f.querySelector('.pk').appendChild(pk.el);
     const oae = animEditor(['idle'], null, 32); f.appendChild(animBox('움직이는 오브젝트 (깃발·불꽃 등, 선택)', oae));
-    f.appendChild(btn('오브젝트 만들기', () => { if (!pk.value && !oae.value.idle) return G.toast('이미지나 프레임을 올려 주세요'); S.emit('adm', { op: 'objDef', def: { anims: oae.value, n: f.querySelector('.n').value, img: pk.value, solid: f.querySelector('.solid').checked, light: f.querySelector('.light').value, kind: f.querySelector('.kind').value, scale: f.querySelector('.sc').value } }); }));
+    f.appendChild(btn('오브젝트 만들기', () => { if (!pk.value && !oae.value.idle) return G.toast('이미지나 프레임을 올려 주세요'); S.emit('adm', { op: 'objDef', def: { anims: oae.value, n: f.querySelector('.n').value, img: pk.value, solid: f.querySelector('.solid').checked, light: f.querySelector('.light').value, kind: f.querySelector('.kind').value, scale: f.querySelector('.sc').value, hItem: f.querySelector('.hi').value, hMin: f.querySelector('.hmin').value, hMax: f.querySelector('.hmax').value, hHits: f.querySelector('.hh').value, hRegrow: f.querySelector('.hr').value } }); }));
     b.appendChild(f);
     G.renderList = () => { pw.innerHTML = ''; const items = Object.keys(G.BO).map(id => ({ id, n: G.BO[id].n, tall: ART.TALL[id], canvas: () => objCanvas(id) })).concat(Object.values(defs.objDefs).map(d => ({ id: d.id, n: d.n, custom: 1, canvas: () => objCanvas(d.id) }))); pw.appendChild(palette(items, selObj, id => { selObj = id; setObjTool(); }, id => { if (confirm('이 오브젝트를 삭제할까요? (맵에 놓인 것도 사라져요)')) S.emit('adm', { op: 'del', k: 'objDefs', id }); })); };
     G.renderList(); setObjTool();
@@ -231,19 +233,24 @@
   function tabItem(b) {
     b.appendChild(h('<h4>⚔️ 아이템 만들기 / 수정</h4>'));
     const f = h(`<div class="form"><input type="hidden" class="id"><div class="row"><label>이름</label><input type="text" class="name" placeholder="예: 전설의 국자"></div><div class="pk"></div>
-      <div class="row"><label>종류</label><select class="type">${opt('weapon', '무기')}${opt('armor', '갑옷')}${opt('helmet', '투구')}${opt('boots', '신발')}${opt('accessory', '장신구')}${opt('consumable', '소모품')}${opt('material', '재료/기타')}${opt('skillbook', '스킬북')}</select></div>
+      <div class="row"><label>종류</label><select class="type">${opt('weapon', '무기')}${opt('armor', '갑옷')}${opt('helmet', '투구')}${opt('boots', '신발')}${opt('accessory', '장신구')}${opt('consumable', '소모품')}${opt('material', '재료/기타')}${opt('skillbook', '스킬북')}${opt('block', '건축 블록')}${opt('seed', '씨앗')}</select></div>
       <div class="row"><label>등급</label><select class="rarity">${opt('common', '일반')}${opt('uncommon', '고급')}${opt('rare', '희귀')}${opt('epic', '영웅')}${opt('legendary', '전설')}</select><label>가격</label><input type="number" class="price" value="10"></div>
       <div class="row"><label>공격</label><input type="number" class="atk" value="0"><label>방어</label><input type="number" class="def" value="0"></div>
       <div class="row"><label>최대체력</label><input type="number" class="hp" value="0"><label>이동속도</label><input type="number" class="spd" value="0" step="0.1"></div>
       <div class="row"><label><input type="checkbox" class="ranged"> 원거리 무기</label><select class="proj">${opt('fire', '불꽃')}${opt('arrow', '화살')}${opt('ice', '얼음')}${opt('bubble', '물방울')}</select><label>공격간격ms</label><input type="number" class="cd" value="0"></div>
       <div class="row"><label>사용 효과</label><select class="effect">${opt('heal', '체력 회복')}${opt('full', '완전 회복')}${opt('buff_atk', '공격력 버프 30초')}${opt('buff_spd', '속도 버프 30초')}${opt('home', '마을 귀환')}${opt('exp', '경험치 획득')}</select><label>수치</label><input type="number" class="heal" value="0"></div>
       <div class="row"><label>스킬북 스킬</label><select class="skill"></select></div>
+      <div class="row"><label>블록이 놓는 것</label><select class="place"></select><label>부수기 타격</label><input type="number" class="hits" value="3" style="width:45px"></div>
+      <div class="row"><label>씨앗 수확물</label><select class="yield"></select></div>
       <div class="row"><label>설명</label><input type="text" class="desc"></div><div class="anims"></div></div>`);
     const pk = imgPicker('item', 'b:sword', 32); f.querySelector('.pk').appendChild(pk.el);
     let iae = null; const setAnims = an => { const box = f.querySelector('.anims'); box.innerHTML = ''; iae = animEditor(['swing', 'proj', 'hit', 'icon'], an, 48, ['swing', 'proj', 'hit']); box.appendChild(animBox('무기 애니메이션 (휘두르기·투사체·타격·아이콘)', iae, an && Object.keys(an).length)); };
     const q = c => f.querySelector('.' + c);
-    const fill = d => { q('id').value = d ? d.id : ''; q('name').value = d ? d.name : ''; pk.value = d ? d.img : 'b:sword'; q('type').value = d ? d.type : 'weapon'; q('rarity').value = d ? d.rarity : 'common'; for (const k of ['price', 'atk', 'def', 'hp', 'spd', 'cd', 'heal']) q(k).value = d ? d[k] || 0 : (k === 'price' ? 10 : 0); q('ranged').checked = d ? !!+d.ranged : false; q('proj').value = d ? d.proj || 'fire' : 'fire'; q('effect').value = d ? d.effect || 'heal' : 'heal'; q('desc').value = d ? d.desc || '' : ''; saveB.textContent = d ? '💾 수정 저장' : '✨ 아이템 만들기'; q('skill').innerHTML = opt('', '(종류가 스킬북일 때만)') + Object.values(defs.skills).map(k => opt(k.id, k.name, d && d.skill === k.id)).join(''); setAnims(d ? d.anims : null); };
-    const saveB = btn('✨ 아이템 만들기', () => { const def = { id: q('id').value, name: q('name').value, img: pk.value, type: q('type').value, rarity: q('rarity').value, ranged: q('ranged').checked, proj: q('proj').value, effect: q('effect').value, desc: q('desc').value, skill: q('skill').value, anims: iae ? iae.value : {} }; for (const k of ['price', 'atk', 'def', 'hp', 'spd', 'cd', 'heal']) def[k] = q(k).value; S.emit('adm', { op: 'item', def }); });
+    const fill = d => { q('id').value = d ? d.id : ''; q('name').value = d ? d.name : ''; pk.value = d ? d.img : 'b:sword'; q('type').value = d ? d.type : 'weapon'; q('rarity').value = d ? d.rarity : 'common'; for (const k of ['price', 'atk', 'def', 'hp', 'spd', 'cd', 'heal']) q(k).value = d ? d[k] || 0 : (k === 'price' ? 10 : 0); q('ranged').checked = d ? !!+d.ranged : false; q('proj').value = d ? d.proj || 'fire' : 'fire'; q('effect').value = d ? d.effect || 'heal' : 'heal'; q('desc').value = d ? d.desc || '' : ''; saveB.textContent = d ? '💾 수정 저장' : '✨ 아이템 만들기'; q('skill').innerHTML = opt('', '(종류가 스킬북일 때만)') + Object.values(defs.skills).map(k => opt(k.id, k.name, d && d.skill === k.id)).join(''); setAnims(d ? d.anims : null);
+      q('place').innerHTML = opt('', '(블록일 때만)') + Object.keys(G.BO).map(k => opt(k, '오브젝트: ' + G.BO[k].n, d && d.place === k)).join('') + Object.values(defs.objDefs).map(k => opt(k.id, '오브젝트: ' + k.n, d && d.place === k.id)).join('') + Object.keys(G.BT).map(k => opt('tile:' + k, '바닥: ' + G.BT[k].n, d && d.place === 'tile:' + k)).join('') + Object.values(defs.tileDefs).map(k => opt('tile:' + k.id, '바닥: ' + k.n, d && d.place === 'tile:' + k.id)).join('');
+      q('yield').innerHTML = itemOpts(d ? d.yield : '', '(씨앗일 때만)'); q('hits').value = d ? d.hits || 3 : 3; };
+    const saveB = btn('✨ 아이템 만들기', () => { const def = { id: q('id').value, name: q('name').value, img: pk.value, type: q('type').value, rarity: q('rarity').value, ranged: q('ranged').checked, proj: q('proj').value, effect: q('effect').value, desc: q('desc').value, skill: q('skill').value, place: q('place').value, yield: q('yield').value, hits: q('hits').value, anims: iae ? iae.value : {} };
+      if (def.type === 'block' && !def.place) return G.toast('블록이 놓을 것을 골라 주세요'); if (def.type === 'block' && pk.value === 'b:sword') def.img = def.place.startsWith('tile:') ? 't:' + def.place.slice(5) : 'o:' + def.place; for (const k of ['price', 'atk', 'def', 'hp', 'spd', 'cd', 'heal']) def[k] = q(k).value; S.emit('adm', { op: 'item', def }); });
     f.appendChild(saveB); f.appendChild(btn('새로 쓰기', () => fill(null))); b.appendChild(f);
     b.appendChild(h('<h4>📚 아이템 목록</h4>')); const list = h('<div></div>'); b.appendChild(list);
     const TY = { weapon: '무기', armor: '갑옷', helmet: '투구', boots: '신발', accessory: '장신구', consumable: '소모품', material: '재료', skillbook: '스킬북' };
@@ -297,6 +304,44 @@
     G.renderList(); fill(null);
   }
 
+  // ---------- 제작·프로젝트 탭 ----------
+  let pjRect = null;
+  function tabCraft(b) {
+    b.appendChild(h('<h4>🔨 제작법 만들기 / 수정</h4>'));
+    const f = h(`<div class="form"><input type="hidden" class="id"><div class="row"><label>결과물</label><select class="out" style="flex:1"></select><input type="number" class="n" value="1" style="width:45px">개</div>
+      <div class="row"><label>제작대</label><select class="st">${opt('', '어디서나')}${opt('workbench', '작업대 근처')}${opt('anvil', '모루 근처')}${opt('campfire', '모닥불 근처')}</select></div><div class="small">재료</div><div class="ins"></div></div>`);
+    const q = c => f.querySelector('.' + c); const insEl = q('ins');
+    const addIn = (id = '', n = 1) => { const r = h(`<div class="dropRow"><select class="ii" style="flex:1">${itemOpts(id, '(재료)')}</select><input type="number" class="in" value="${n}" style="width:55px">개<button>✕</button></div>`); r.querySelector('button').onclick = () => r.remove(); insEl.appendChild(r); };
+    const fill = d => { q('id').value = d ? d.id : ''; q('out').innerHTML = itemOpts(d ? d.out : '', '(아이템)'); q('n').value = d ? d.n : 1; q('st').value = d ? d.st : ''; insEl.innerHTML = ''; for (const x of d ? d.ins : [{ id: '', n: 1 }]) addIn(x.id, x.n); saveB.textContent = d ? '💾 수정 저장' : '✨ 제작법 만들기'; };
+    f.appendChild(btn('+ 재료', () => addIn()));
+    const saveB = btn('✨ 제작법 만들기', () => S.emit('adm', { op: 'recipe', def: { id: q('id').value, out: q('out').value, n: q('n').value, st: q('st').value, ins: [...insEl.children].map(r => ({ id: r.querySelector('.ii').value, n: r.querySelector('.in').value })).filter(x => x.id) } }));
+    f.appendChild(h('<br>')); f.appendChild(saveB); f.appendChild(btn('새로 쓰기', () => fill(null))); b.appendChild(f);
+    const rl = h('<div style="max-height:220px;overflow-y:auto"></div>'); b.appendChild(rl);
+    b.appendChild(h('<h4>📋 공동 프로젝트 (모두가 재료를 모으면 세상이 바뀜)</h4>'));
+    const pf = h(`<div class="form"><input type="hidden" class="id"><div class="row"><label>이름</label><input type="text" class="nm" placeholder="예: 북쪽 강 다리 놓기"></div><div class="row"><label>설명</label><input type="text" class="ds"></div><div class="small">필요 재료</div><div class="need"></div>
+      <div class="row"><label>완성 효과</label><select class="et">${opt('buff', '✨ 축복 (경험치/드랍 배율)')}${opt('build', '🏗️ 영역에 건설')}${opt('none', '기록만')}</select><label><input type="checkbox" class="rp"> 반복</label></div>
+      <div class="row eb"><label>경험치×</label><input type="number" class="ex" value="1.5" step="0.1" style="width:50px"><label>드랍×</label><input type="number" class="dr" value="1.2" step="0.1" style="width:50px"><input type="number" class="mn" value="60" style="width:50px">분</div>
+      <div class="row eu"><label>바닥</label><select class="tl">${opt('', '(그대로)')}${Object.keys(G.BT).map(k => opt(k, G.BT[k].n)).join('')}</select><label>오브젝트</label><select class="ob">${opt('-', '(그대로)')}${opt('', '(비우기)')}${Object.keys(G.BO).map(k => opt(k, G.BO[k].n)).join('')}</select></div><div class="row eu"><span class="rc small">영역 없음</span></div></div>`);
+    const pq = c => pf.querySelector('.' + c); const needEl = pq('need');
+    const addNeed = (id = '', n = 50) => { const r = h(`<div class="dropRow"><select class="ni" style="flex:1">${itemOpts(id, '(재료)')}</select><input type="number" class="nn" value="${n}" style="width:60px">개<button>✕</button></div>`); r.querySelector('button').onclick = () => r.remove(); needEl.appendChild(r); };
+    const showEt = () => { const t = pq('et').value; pf.querySelectorAll('.eb').forEach(x => x.style.display = t === 'buff' ? '' : 'none'); pf.querySelectorAll('.eu').forEach(x => x.style.display = t === 'build' ? '' : 'none'); pq('rc').textContent = pjRect ? `영역 (${pjRect.x},${pjRect.y}) ${pjRect.w}×${pjRect.h}` : '영역 없음'; };
+    pq('et').onchange = showEt;
+    const pfill = d => { pq('id').value = d ? d.id : ''; pq('nm').value = d ? d.name : ''; pq('ds').value = d ? d.desc : ''; needEl.innerHTML = ''; for (const x of d ? d.need : [{ id: 'it_wood', n: 100 }]) addNeed(x.id, x.n); const e = (d && d.eff) || {}; pq('et').value = e.type || 'buff'; pq('ex').value = e.exp || 1.5; pq('dr').value = e.drop || 1.2; pq('mn').value = e.min || 60; pq('tl').value = e.tile || ''; pq('ob').value = e.obj === undefined ? '-' : e.obj; pq('rp').checked = !!(d && d.repeat); pjRect = e.rect || null; showEt(); psave.textContent = d ? '💾 수정 저장' : '✨ 프로젝트 만들기'; };
+    pf.appendChild(btn('+ 재료', () => addNeed())); pf.appendChild(btn('📐 건설 영역 드래그', () => { setTool({ type: 'pjRect' }, '건설 영역: 맵에서 드래그'); G._pjCb = r => { pjRect = r; showEt(); }; }));
+    const psave = btn('✨ 프로젝트 만들기', () => { const ob = pq('ob').value; S.emit('adm', { op: 'project', def: { id: pq('id').value, name: pq('nm').value, desc: pq('ds').value, repeat: pq('rp').checked, need: [...needEl.children].map(r => ({ id: r.querySelector('.ni').value, n: r.querySelector('.nn').value })).filter(x => x.id), eff: { type: pq('et').value, exp: pq('ex').value, drop: pq('dr').value, min: pq('mn').value, rect: pjRect, tile: pq('tl').value, obj: ob === '-' ? undefined : ob } } }); });
+    pf.appendChild(h('<br>')); pf.appendChild(psave); pf.appendChild(btn('새로 쓰기', () => pfill(null))); b.appendChild(pf);
+    const pl = h('<div></div>'); b.appendChild(pl);
+    b.appendChild(h('<h4>🚩 플레이어 영토</h4>')); const cl = h('<div></div>'); b.appendChild(cl);
+    G.renderList = () => {
+      rl.innerHTML = ''; const SN = { workbench: '작업대', anvil: '모루', campfire: '모닥불' };
+      for (const r of Object.values(defs.recipes || {})) { const it = defs.items[r.out]; if (!it) continue; const c = h(`<div class="card"><div class="info"><b>${esc(it.name)} ×${r.n}</b> <span class="s">${SN[r.st] || ''}</span><div class="s">${r.ins.map(x => esc((defs.items[x.id] || {}).name || '?') + ' ' + x.n).join(' + ')}</div></div></div>`); c.prepend(G.itemIcon(r.out, 28)); c.appendChild(btn('편집', () => fill(r))); c.appendChild(btn('✕', () => S.emit('adm', { op: 'del', k: 'recipes', id: r.id }), 'danger')); rl.appendChild(c); }
+      pl.innerHTML = ''; for (const pj of Object.values(defs.projects || {})) { const tot = pj.need.reduce((a, x) => a + x.n, 0), have = pj.need.reduce((a, x) => a + Math.min(x.n, pj.have[x.id] || 0), 0); const c = h(`<div class="card"><div class="info"><b>${esc(pj.name)}</b> ${pj.done ? '✅' : ''}<div class="s">진행 ${Math.round(have / Math.max(1, tot) * 100)}% · 게시판 ${Object.values(G.MAP.meta).filter(m => m.project === pj.id).length}개</div></div></div>`);
+        const bb = h('<div style="display:flex;flex-direction:column;gap:2px"></div>'); bb.appendChild(btn('편집', () => pfill(pj))); bb.appendChild(btn('게시판 놓기', () => setTool({ type: 'board', pid: pj.id }, `[${pj.name}] 게시판 놓을 곳 클릭`))); bb.appendChild(btn('즉시 완성', () => S.emit('adm', { op: 'projectFinish', id: pj.id }))); bb.appendChild(btn('초기화', () => S.emit('adm', { op: 'projectReset', id: pj.id }))); bb.appendChild(btn('삭제', () => { if (confirm('삭제할까요?')) S.emit('adm', { op: 'del', k: 'projects', id: pj.id }); }, 'danger')); c.appendChild(bb); pl.appendChild(c); }
+      cl.innerHTML = ''; const cs = Object.values(defs.claims || {}); if (!cs.length) cl.innerHTML = '<div class="small">아직 없음</div>'; for (const c0 of cs) { const c = h(`<div class="card"><div class="info"><b>🚩 ${esc(c0.name)}</b><div class="s">(${c0.x}, ${c0.y}) · 친구 ${(c0.friends || []).length}명</div></div></div>`); c.appendChild(btn('가기', () => S.emit('adm', { op: 'tp', x: c0.x + 0.5, y: c0.y + 1.5 }))); c.appendChild(btn('몰수', () => { if (confirm('이 영토를 없앨까요?')) S.emit('adm', { op: 'unclaim', id: c0.id }); }, 'danger')); cl.appendChild(c); }
+    };
+    G.renderList(); fill(null); pfill(null);
+  }
+
   // ---------- NPC 탭 ----------
   function tabNpc(b) {
     b.appendChild(h('<h4>🧙 NPC 만들기 / 수정</h4>'));
@@ -329,8 +374,8 @@
   function tabZone(b) {
     b.appendChild(h('<h4>🗺️ 구역 만들기</h4>'));
     const f = h(`<div class="form"><div class="row"><label>이름</label><input type="text" class="n" value="${esc(zoneCfg.name)}"></div><div class="row"><label>부제</label><input type="text" class="s" value="${esc(zoneCfg.sub)}" placeholder="예: 위험! 고레벨 지역"></div>
-      <div class="row"><label>색</label><input type="color" class="c" value="${zoneCfg.color}"><label><input type="checkbox" class="sf" ${zoneCfg.safe ? 'checked' : ''}> 🛡️ 안전 구역 (몬스터 공격 안 함)</label></div></div>`);
-    const sync = () => { zoneCfg.name = f.querySelector('.n').value; zoneCfg.sub = f.querySelector('.s').value; zoneCfg.color = f.querySelector('.c').value; zoneCfg.safe = f.querySelector('.sf').checked ? 1 : 0; };
+      <div class="row"><label>색</label><input type="color" class="c" value="${zoneCfg.color}"><label><input type="checkbox" class="sf" ${zoneCfg.safe ? 'checked' : ''}> 🛡️ 안전 구역 (몬스터·PK·건축 불가)</label><label><input type="checkbox" class="pv" ${zoneCfg.pvp ? 'checked' : ''}> ⚔️ PvP 구역</label></div></div>`);
+    const sync = () => { zoneCfg.name = f.querySelector('.n').value; zoneCfg.sub = f.querySelector('.s').value; zoneCfg.color = f.querySelector('.c').value; zoneCfg.safe = f.querySelector('.sf').checked ? 1 : 0; zoneCfg.pvp = f.querySelector('.pv').checked ? 1 : 0; };
     f.querySelectorAll('input').forEach(i => i.onchange = sync);
     f.appendChild(btn('📐 맵에서 드래그해서 만들기', () => { sync(); setTool({ type: 'zone' }, '구역: 맵에서 드래그'); })); b.appendChild(f);
     b.appendChild(h('<h4>📚 구역</h4>')); const zl = h('<div></div>'); b.appendChild(zl);
@@ -352,6 +397,12 @@
     for (const [k, n] of [['cycle', '🔄 자동 낮밤'], ['day', '☀️ 항상 낮'], ['dusk', '🌇 노을'], ['night', '🌙 항상 밤']]) tr.appendChild(btn(n, () => S.emit('adm', { op: 'settings', s: { time: k } }), st.time === k ? 'on' : ''));
     b.appendChild(tr);
     const dl = h(`<div class="row"><label>하루 길이(분)</label><input type="number" value="${st.dayLen}" style="width:60px"></div>`); dl.appendChild(btn('적용', () => S.emit('adm', { op: 'settings', s: { dayLen: dl.querySelector('input').value } }))); b.appendChild(dl);
+    b.appendChild(h('<h4>🌍 살아있는 세계</h4>')); const wi = defs.world || {};
+    const pv = h(`<div class="row"><label>PvP</label><select>${opt('off', '끔', st.pvp === 'off' || !st.pvp)}${opt('zone', 'PvP 구역에서만', st.pvp === 'zone')}${opt('on', '안전 구역 밖 전부', st.pvp === 'on')}</select><label>작물 단계(초)</label><input type="number" class="ct" value="${st.cropTime || 60}" style="width:55px"></div>`); pv.appendChild(btn('적용', () => S.emit('adm', { op: 'settings', s: { pvp: pv.querySelector('select').value, cropTime: pv.querySelector('.ct').value } }))); b.appendChild(pv);
+    const th = h(`<div class="row"><label>위협도</label><input type="range" min="0" max="100" value="${wi.threat || 0}" style="flex:1"><span class="v">${Math.round(wi.threat || 0)}</span></div>`); th.querySelector('input').oninput = e => th.querySelector('.v').textContent = e.target.value; th.querySelector('input').onchange = e => S.emit('adm', { op: 'threat', v: e.target.value }); b.appendChild(th);
+    const iv = h('<div class="row"></div>'); iv.appendChild(btn('🔥 지금 침공 시작', () => S.emit('adm', { op: 'invasion', start: 1 }))); iv.appendChild(btn('🛡️ 침공 성공 처리', () => S.emit('adm', { op: 'invasion', stop: 1, win: 1 }))); iv.appendChild(btn('💔 실패 처리', () => S.emit('adm', { op: 'invasion', stop: 1 }), 'danger')); iv.appendChild(btn('🌿 생태계 초기화', () => S.emit('adm', { op: 'eco', reset: 1 }))); b.appendChild(iv);
+    const bf = h(`<div class="row"><label>축복</label>경험치×<input type="number" class="e" value="1.5" step="0.5" style="width:45px">드랍×<input type="number" class="d" value="1.5" step="0.5" style="width:45px"><input type="number" class="m" value="60" style="width:45px">분</div>`); bf.appendChild(btn('✨ 내리기', () => S.emit('adm', { op: 'buff', exp: bf.querySelector('.e').value, drop: bf.querySelector('.d').value, min: bf.querySelector('.m').value }))); bf.appendChild(btn('끄기', () => S.emit('adm', { op: 'buff', off: 1 }))); b.appendChild(bf);
+    const cr = h(`<div class="row"><label>역사 기록</label><input type="text" class="ic" value="📜" style="width:36px"><input type="text" class="tx" placeholder="연대기에 남길 사건" style="flex:1"></div>`); cr.appendChild(btn('✍️ 기록', () => { S.emit('adm', { op: 'chron', ic: cr.querySelector('.ic').value, text: cr.querySelector('.tx').value }); cr.querySelector('.tx').value = ''; })); b.appendChild(cr);
     b.appendChild(h('<h4>⚖️ 배율 (이벤트용)</h4>'));
     const mr = h(`<div class="row"><label>경험치</label><input type="number" class="e" value="${st.expMul}" step="0.5" style="width:55px"><label>드랍</label><input type="number" class="d" value="${st.dropMul}" step="0.5" style="width:55px"><label>골드</label><input type="number" class="g" value="${st.goldMul}" step="0.5" style="width:55px"></div>`);
     mr.appendChild(btn('적용', () => S.emit('adm', { op: 'settings', s: { expMul: mr.querySelector('.e').value, dropMul: mr.querySelector('.d').value, goldMul: mr.querySelector('.g').value } }))); b.appendChild(mr);
@@ -441,6 +492,8 @@
       case 'spawn': S.emit('adm', { op: 'spawn', def: { mon: t.mon, x: p.x, y: p.y, r: spawnCfg.r, max: spawnCfg.max, respawn: spawnCfg.respawn } }); G.toast('📍 스폰존 생성'); return;
       case 'summon': S.emit('adm', { op: 'summon', mon: t.mon, x: w.x, y: w.y, n: spawnCfg.n }); return;
       case 'zone': drag = { a: p, b: p, kind: 'zone' }; return;
+      case 'pjRect': drag = { a: p, b: p, kind: 'zone', pj: 1 }; return;
+      case 'board': S.emit('adm', { op: 'meta', i, m: { project: t.pid }, obj: 'board' }); G.toast('📋 게시판 설치'); setTool(null); return;
       case 'spawnPoint': S.emit('adm', { op: 'settings', s: { spawnX: p.x, spawnY: p.y } }); G.toast('🏠 시작 지점 설정'); setTool(null); return;
       case 'tp': S.emit('adm', { op: 'tp', x: w.x, y: w.y }); return;
     }
@@ -448,7 +501,8 @@
   G.toolMove = (w) => { const p = T(w); hover = p; if (!drag || !G.mouseDown()) { if (drag && drag.kind !== 'rect' && drag.kind !== 'zone') drag = null; return; } if (!inb(p.x, p.y)) return;
     if (drag.kind === 'paint') queue('g', brushCells(p.x, p.y), selTile); else if (drag.kind === 'obj') queue('d', brushCells(p.x, p.y), selObj); else if (drag.kind === 'erase') queue('d', brushCells(p.x, p.y), ''); else drag.b = p; };
   G.toolUp = () => { if (!drag) return; if (drag.kind === 'rect') queue('g', rectCells(drag.a, drag.b), selTile);
-    if (drag.kind === 'zone') { const x = Math.min(drag.a.x, drag.b.x), y = Math.min(drag.a.y, drag.b.y), w = Math.abs(drag.a.x - drag.b.x) + 1, hh = Math.abs(drag.a.y - drag.b.y) + 1; if (w * hh >= 2) S.emit('adm', { op: 'zone', def: { name: zoneCfg.name, sub: zoneCfg.sub, color: zoneCfg.color, safe: zoneCfg.safe, x, y, w, h: hh } }); setTool(null); }
+    if (drag.kind === 'zone' && drag.pj) { const x = Math.min(drag.a.x, drag.b.x), y = Math.min(drag.a.y, drag.b.y); if (G._pjCb) G._pjCb({ x, y, w: Math.abs(drag.a.x - drag.b.x) + 1, h: Math.abs(drag.a.y - drag.b.y) + 1 }); setTool(null); drag = null; return; }
+    if (drag.kind === 'zone') { const x = Math.min(drag.a.x, drag.b.x), y = Math.min(drag.a.y, drag.b.y), w = Math.abs(drag.a.x - drag.b.x) + 1, hh = Math.abs(drag.a.y - drag.b.y) + 1; if (w * hh >= 2) S.emit('adm', { op: 'zone', def: { name: zoneCfg.name, sub: zoneCfg.sub, color: zoneCfg.color, safe: zoneCfg.safe, pvp: zoneCfg.pvp, x, y, w, h: hh } }); setTool(null); }
     drag = null; };
   let md = false; addEventListener('mousedown', () => md = true); addEventListener('mouseup', () => md = false); G.mouseDown = () => md;
 

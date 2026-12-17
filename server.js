@@ -41,9 +41,23 @@ const BO = {
   well: { n: '우물', solid: 1 }, statue: { n: '석상', solid: 1, tall: 1 }, cactus: { n: '선인장', solid: 1 },
   portal: { n: '포탈', light: 1, kind: 'portal' }, grave: { n: '묘비', solid: 1 },
   crystal: { n: '수정', solid: 1, light: 1 }, lamp: { n: '가로등', solid: 1, light: 2, tall: 1 },
-  door: { n: '문' }, bed: { n: '침대', solid: 1 }, table: { n: '탁자', solid: 1 },
+  door: { n: '문' }, bed: { n: '침대', solid: 1, kind: 'bed' }, table: { n: '탁자', solid: 1 },
+  stump: { n: '그루터기', solid: 1 }, storage: { n: '보관함', solid: 1, kind: 'storage' }, stall: { n: '노점', solid: 1, kind: 'stall' },
+  flag: { n: '영토 깃발', solid: 1, kind: 'claim' }, board: { n: '공동 프로젝트 게시판', solid: 1, kind: 'board' }, monument: { n: '세계의 비석', solid: 1, light: 1, kind: 'monument' },
+  anvil: { n: '모루', solid: 1, kind: 'station' }, workbench: { n: '작업대', solid: 1, kind: 'station' },
+  wwall: { n: '나무 벽', solid: 1 }, swall: { n: '돌 벽', solid: 1 }, rubble: { n: '잔해', solid: 1, kind: 'rubble' },
+  crop1: { n: '새싹', kind: 'crop' }, crop2: { n: '자라는 작물', kind: 'crop' }, crop3: { n: '다 익은 작물', kind: 'crop' },
 };
-const ITEM_TYPES = ['weapon', 'armor', 'helmet', 'boots', 'accessory', 'consumable', 'material', 'skillbook'];
+// 채집: [아이템, 최소, 최대, 확률]
+const HARVEST = {
+  tree: { hits: 4, drops: [['it_wood', 2, 3], ['it_apple', 1, 1, 0.25]], to: 'stump', regrow: 300 }, pine: { hits: 4, drops: [['it_wood', 2, 4]], to: 'stump', regrow: 300 },
+  palm: { hits: 3, drops: [['it_wood', 1, 2], ['it_apple', 1, 1, 0.3]], to: 'stump', regrow: 300 }, dead: { hits: 2, drops: [['it_wood', 1, 2]], to: '', regrow: 600 },
+  stump: { hits: 2, drops: [['it_wood', 1, 1]], to: '', regrow: 0 }, rock: { hits: 5, drops: [['it_stone', 2, 3], ['it_iron', 1, 1, 0.3]], to: '', regrow: 480 },
+  crystal: { hits: 6, drops: [['it_gem', 1, 1], ['it_stone', 1, 2]], to: '', regrow: 1200 }, bush: { hits: 2, drops: [['it_berry', 1, 3]], to: '', regrow: 180 },
+  tallgrass: { hits: 1, drops: [['it_herb', 1, 1, 0.5], ['it_seed', 1, 1, 0.35]], to: '', regrow: 120 }, flowers: { hits: 1, drops: [['it_herb', 1, 1, 0.4]], to: '', regrow: 150 },
+  mushroom: { hits: 1, drops: [['it_herb', 1, 1]], to: '', regrow: 200 }, cactus: { hits: 2, drops: [['it_herb', 1, 1, 0.6]], to: '', regrow: 300 },
+};
+const ITEM_TYPES = ['weapon', 'armor', 'helmet', 'boots', 'accessory', 'consumable', 'material', 'skillbook', 'block', 'seed'];
 // 애니메이션 슬롯 (각 슬롯 = 업로드한 프레임 이미지 배열)
 const ANIM_SLOTS = {
   mon: ['idle', 'walk', 'attack', 'hurt', 'die', 'skill'],
@@ -54,7 +68,7 @@ const ANIM_SLOTS = {
 };
 const SKILL_KINDS = ['aoe', 'target', 'proj', 'dash', 'heal', 'buff'];
 const EQUIP_SLOTS = ['weapon', 'armor', 'helmet', 'boots', 'accessory'];
-const STACKABLE = { consumable: 1, material: 1 };
+const STACKABLE = { consumable: 1, material: 1, block: 1, seed: 1, skillbook: 1 };
 
 // ---------------- 유틸 ----------------
 function rng(seed) { let s = seed >>> 0; return () => { s = (s + 0x6D2B79F5) >>> 0; let t = s; t = Math.imul(t ^ (t >>> 15), t | 1); t ^= t + Math.imul(t ^ (t >>> 7), t | 61); return ((t ^ (t >>> 14)) >>> 0) / 4294967296; }; }
@@ -221,18 +235,51 @@ function seedSkills(w) {
   w.ver = 2;
 }
 
+function seedMMO(w) {
+  const I = (id, o) => { if (!w.items[id]) w.items[id] = Object.assign({ id, atk: 0, def: 0, hp: 0, spd: 0, heal: 0, price: 5, rarity: 'common', desc: '', effect: '', ranged: 0, cd: 0, anims: {} }, o); };
+  I('it_wood', { name: '나무', img: 'b:wood', type: 'material', price: 4 }); I('it_stone', { name: '돌', img: 'b:stone', type: 'material', price: 4 });
+  I('it_iron', { name: '철광석', img: 'b:iron', type: 'material', price: 25, rarity: 'uncommon' }); I('it_herb', { name: '약초', img: 'b:herb', type: 'material', price: 6 });
+  I('it_berry', { name: '산딸기', img: 'b:berry', type: 'consumable', effect: 'heal', heal: 10, price: 3 }); I('it_seed', { name: '밀 씨앗', img: 'b:seed', type: 'seed', yield: 'it_wheat', price: 5, desc: '밭에 심으면 자라요 (비 오면 두 배 빨리)' });
+  I('it_wheat', { name: '밀', img: 'b:wheat', type: 'material', price: 8 }); I('it_bread', { name: '빵', img: 'b:bread', type: 'consumable', effect: 'heal', heal: 70, price: 30 });
+  const B = (id, name, place, price, desc = '', hits = 3) => I(id, { name, img: place.startsWith('tile:') ? 't:' + place.slice(5) : 'o:' + place, type: 'block', place, price, desc, hits });
+  B('it_b_wwall', '나무 벽', 'wwall', 8); B('it_b_swall', '돌 벽', 'swall', 12, '', 6); B('it_b_floor', '나무 바닥', 'tile:wood', 4); B('it_b_sfloor', '돌 바닥', 'tile:path', 4);
+  B('it_b_bridge', '다리 판자', 'tile:bridge', 10, '물 위에 놓으면 길이 생겨요'); B('it_b_farm', '밭', 'tile:farm', 3, '씨앗을 심을 수 있어요'); B('it_b_fence', '울타리', 'fence', 4); B('it_b_door', '문', 'door', 10);
+  B('it_b_torch', '횃불', 'torch', 5); B('it_b_campfire', '모닥불', 'campfire', 15, '요리 제작대 + 회복'); B('it_b_storage', '보관함', 'storage', 60, '물건 20칸 보관 (내 땅 밖이면 털릴 수 있어요!)');
+  B('it_b_bed', '침대', 'bed', 50, '조사하면 부활 지점이 돼요'); B('it_b_sign', '표지판', 'sign', 8); B('it_b_stall', '노점', 'stall', 120, '내가 없어도 물건을 팔아줘요'); B('it_b_flag', '영토 깃발', 'flag', 300, '주변 11×11칸이 내 땅이 돼요 (최대 3개)', 8);
+  B('it_b_workbench', '작업대', 'workbench', 30); B('it_b_anvil', '모루', 'anvil', 120, '', 6); B('it_b_lamp', '가로등', 'lamp', 40); B('it_b_table', '탁자', 'table', 15);
+  const RC = (id, out, ins, st = '', n = 1) => { w.recipes[id] = { id, out, n, ins: ins.map(([i, k]) => ({ id: i, n: k })), st }; };
+  RC('rc_wwall', 'it_b_wwall', [['it_wood', 2]]); RC('rc_swall', 'it_b_swall', [['it_stone', 2]]); RC('rc_floor', 'it_b_floor', [['it_wood', 1]], '', 2); RC('rc_sfloor', 'it_b_sfloor', [['it_stone', 1]], '', 2);
+  RC('rc_bridge', 'it_b_bridge', [['it_wood', 2]]); RC('rc_farm', 'it_b_farm', [['it_wood', 1], ['it_stone', 1]], '', 2); RC('rc_fence', 'it_b_fence', [['it_wood', 1]], '', 2); RC('rc_door', 'it_b_door', [['it_wood', 3]]);
+  RC('rc_torch', 'it_b_torch', [['it_wood', 1], ['it_herb', 1]], '', 2); RC('rc_campfire', 'it_b_campfire', [['it_wood', 3], ['it_stone', 2]]); RC('rc_sign', 'it_b_sign', [['it_wood', 2]]);
+  RC('rc_workbench', 'it_b_workbench', [['it_wood', 5]]); RC('rc_storage', 'it_b_storage', [['it_wood', 6], ['it_iron', 1]], 'workbench'); RC('rc_bed', 'it_b_bed', [['it_wood', 4], ['it_fur', 2]], 'workbench');
+  RC('rc_stall', 'it_b_stall', [['it_wood', 8], ['it_iron', 2]], 'workbench'); RC('rc_table', 'it_b_table', [['it_wood', 3]], 'workbench'); RC('rc_anvil', 'it_b_anvil', [['it_iron', 5], ['it_stone', 5]], 'workbench');
+  RC('rc_lamp', 'it_b_lamp', [['it_iron', 2], ['it_gem', 1]], 'anvil'); RC('rc_flag', 'it_b_flag', [['it_wood', 6], ['it_gem', 1], ['it_fur', 1]], 'workbench');
+  RC('rc_sword', 'it_sword', [['it_iron', 4], ['it_wood', 1]], 'anvil'); RC('rc_armor', 'it_armor', [['it_iron', 8], ['it_fur', 2]], 'anvil'); RC('rc_helmet', 'it_helmet', [['it_iron', 3]], 'anvil'); RC('rc_axe', 'it_axe', [['it_iron', 10], ['it_gem', 2], ['it_wood', 3]], 'anvil');
+  RC('rc_bow', 'it_bow', [['it_wood', 4], ['it_fur', 1]], 'workbench'); RC('rc_wsword', 'it_wsword', [['it_wood', 3]]); RC('rc_larmor', 'it_larmor', [['it_fur', 3]], 'workbench');
+  RC('rc_potion', 'it_potion', [['it_herb', 2], ['it_berry', 1]], 'campfire'); RC('rc_bread', 'it_bread', [['it_wheat', 3]], 'campfire'); RC('rc_scroll', 'it_scroll', [['it_herb', 2], ['it_berry', 2]], 'workbench'); RC('rc_seed', 'it_seed', [['it_wheat', 1]], '', 2);
+  const sx = w.settings.spawnX, sy = w.settings.spawnY - 1;
+  const put = (x, y, o, meta) => { const i = y * w.W + x; if (x < 0 || y < 0 || x >= w.W || y >= w.H) return; w.deco[i] = o; if (meta) w.meta[i] = meta; };
+  w.projects.pj_torch = { id: 'pj_torch', name: '축복의 횃불', desc: '마을 사람들이 힘을 모아 축복의 횃불을 밝히면, 한 시간 동안 모두가 더 많은 경험과 전리품을 얻어요.', need: [{ id: 'it_wood', n: 120 }, { id: 'it_stone', n: 60 }, { id: 'it_herb', n: 30 }], have: {}, contrib: {}, done: false, repeat: 1, eff: { type: 'buff', exp: 1.5, drop: 1.5, min: 60 } };
+  put(sx, sy - 2, 'board', { project: 'pj_torch' }); put(sx - 3, sy + 4, 'monument'); put(sx + 9, sy - 1, 'anvil'); put(sx + 10, sy - 1, 'workbench'); put(sx - 2, sy - 2, 'workbench');
+  w.npcs.np_builder = { id: 'np_builder', name: '건축가 바브', img: 'b:farmer', x: sx - 5, y: sy + 2, lines: ['나무와 돌을 모으면 무엇이든 지을 수 있지!', 'B 키로 건축, F 키로 제작이야. 작업대 근처에서만 만들 수 있는 것도 있어.', '영토 깃발을 꽂으면 그 땅은 네 거야. 깃발 없는 집은… 누가 부숴도 할 말 없지.'], shop: ['it_seed', 'it_b_farm', 'it_b_torch', 'it_b_workbench', 'it_b_floor', 'it_b_wwall'], quest: null, anims: {} };
+  w.ver = 3;
+}
+
 function defaultWorld(seed = 1234) {
-  const w = { ver: 1, W: 160, H: 120, ground: [], deco: [], meta: {}, tileDefs: {}, objDefs: {}, monDefs: {}, items: {}, npcs: {}, spawns: {}, zones: {}, skills: {}, skins: {},
+  const w = { ver: 1, W: 160, H: 120, ground: [], deco: [], meta: {}, tileDefs: {}, objDefs: {}, monDefs: {}, items: {}, npcs: {}, spawns: {}, zones: {}, skills: {}, skins: {}, recipes: {}, projects: {}, claims: {}, built: {}, crops: {}, regrow: [], market: {}, eco: {}, chron: [], firsts: {}, ruins: [], state: { threat: 20, inv: null, buff: null, looted: 0 },
     settings: { spawnX: 80, spawnY: 61, weather: 'clear', time: 'cycle', dayLen: 12, expMul: 1, dropMul: 1, goldMul: 1, motd: '행복한 픽셀 월드에 오신 걸 환영해요!', worldName: '픽셀 크래프트 월드' }, players: {} };
-  generate(w, seed); seedContent(w); seedSkills(w); return w;
+  generate(w, seed); seedContent(w); seedSkills(w); seedMMO(w); return w;
 }
 
 // ---------------- 저장 / 불러오기 ----------------
 let world;
 try { world = JSON.parse(fs.readFileSync(WORLD_FILE, 'utf8')); console.log('월드 불러옴:', WORLD_FILE); }
 catch { world = defaultWorld(); console.log('새 월드 생성'); }
-for (const k of ['meta', 'tileDefs', 'objDefs', 'monDefs', 'items', 'npcs', 'spawns', 'zones', 'players', 'skills', 'skins']) world[k] = world[k] || {};
+for (const k of ['meta', 'tileDefs', 'objDefs', 'monDefs', 'items', 'npcs', 'spawns', 'zones', 'players', 'skills', 'skins', 'recipes', 'projects', 'claims', 'built', 'crops', 'market', 'eco', 'firsts']) world[k] = world[k] || {};
+for (const k of ['regrow', 'chron', 'ruins']) world[k] = world[k] || [];
+world.state = world.state || { threat: 20, inv: null, buff: null, looted: 0 }; world.state.inv = null;
 if ((world.ver || 1) < 2) seedSkills(world);
+if ((world.ver || 1) < 3) seedMMO(world);
 let dirty = true, saveTimer = null;
 function saveNow() {
   try { for (const s of sessions.values()) { s.p.x = s.x; s.p.y = s.y; } const tmp = WORLD_FILE + '.tmp'; fs.writeFileSync(tmp, JSON.stringify(world)); fs.renameSync(tmp, WORLD_FILE); dirty = false; }
@@ -270,7 +317,7 @@ function stats(s) {
 }
 function meData(s) {
   const p = s.p; const st = stats(s); s.st = st;
-  return { name: p.name, x: s.x, y: s.y, lv: p.lv, exp: p.exp, need: needExp(p.lv), hp: p.hp, gold: p.gold, inv: p.inv, eq: p.eq, quests: p.quests, opened: p.opened, look: p.look, st, admin: s.admin, god: s.god, buffs: s.buffs, skills: p.skills, skin: p.skin, cds: s.cds };
+  return { name: p.name, x: s.x, y: s.y, lv: p.lv, exp: p.exp, need: needExp(p.lv), hp: p.hp, gold: p.gold, inv: p.inv, eq: p.eq, quests: p.quests, opened: p.opened, look: p.look, st, admin: s.admin, god: s.god, buffs: s.buffs, skills: p.skills, skin: p.skin, cds: s.cds, karma: p.karma || 0, outlaw: p.outlaw || 0, bounty: p.bounty || 0, home: p.home || null, kills: p.kills || 0, contrib: p.contrib || 0, key: s.key };
 }
 function pushMe(s) { const so = io.sockets.sockets.get(s.sid); if (so) so.emit('me', meData(s)); }
 function toast(s, msg, color) { const so = io.sockets.sockets.get(s.sid); if (so) so.emit('toast', { msg, color }); }
@@ -287,13 +334,15 @@ function gainExp(s, v) {
   let up = false; while (p.exp >= needExp(p.lv)) { p.exp -= needExp(p.lv); p.lv++; up = true; }
   if (up) { s.st = stats(s); p.hp = s.st.mhp; fx({ t: 'lvl', x: s.x, y: s.y }); io.emit('chat', { sys: 1, text: `🎉 ${p.name} 님이 레벨 ${p.lv}이(가) 되었습니다!` }); }
 }
-function hurtPlayer(s, raw, srcName) {
+function hurtPlayer(s, raw, srcName, by) {
   if (s.god || s.dead) return; const st = s.st || stats(s);
   const dmg = Math.max(1, Math.round(raw * (0.85 + Math.random() * 0.3) - st.def * 0.5));
   s.p.hp -= dmg; s.lastHurt = Date.now(); fx({ t: 'dmg', x: s.x, y: s.y - 0.6, v: dmg, c: '#ff5a5a' });
   if (s.p.hp <= 0) {
-    const lost = Math.floor(s.p.gold * 0.1); s.p.gold -= lost; s.p.hp = st.mhp;
-    s.x = world.settings.spawnX + 0.5; s.y = world.settings.spawnY + 0.5;
+    const lost = Math.floor(s.p.gold * 0.1); s.p.gold -= lost; s.p.hp = st.mhp; s.p.deaths = (s.p.deaths || 0) + 1;
+    if (by) onPlayerKill(by, s);
+    const h = s.p.home; const hb = h && world.deco[h.y * world.W + h.x] === 'bed';
+    s.x = (hb ? h.x : world.settings.spawnX) + 0.5; s.y = (hb ? h.y + 1 : world.settings.spawnY) + 0.5; if (blocked(s.x, s.y)) { s.x = world.settings.spawnX + 0.5; s.y = world.settings.spawnY + 0.5; }
     const so = io.sockets.sockets.get(s.sid); if (so) { so.emit('teleport', { x: s.x, y: s.y }); so.emit('died', { by: srcName, lost }); }
     io.emit('chat', { sys: 1, text: `💀 ${s.p.name} 님이 ${srcName}에게 쓰러졌습니다.` });
   }
@@ -316,14 +365,16 @@ function killMonster(m, s) {
   const d = world.monDefs[m.d]; mons.delete(m.id);
   if (m.sp && world.spawns[m.sp]) spawnTimers[m.sp] = Math.max(spawnTimers[m.sp] || 0, Date.now() + (+world.spawns[m.sp].respawn || 15) * 1000);
   fx({ t: 'die', x: m.x, y: m.y, size: d ? d.size : 1, d: m.d, dir: m.dir });
+  if (m.inv && world.state.inv) { world.state.inv.killed++; if (s) world.state.inv.parts[s.key] = (world.state.inv.parts[s.key] || 0) + 1; }
   if (!d || !s) return;
-  const S = world.settings;
-  gainExp(s, (+d.exp || 0) * (+S.expMul || 1));
+  const S = world.settings; const bf = buffMul();
+  ecoKill(d, s); s.p.kills = (s.p.kills || 0) + 1;
+  gainExp(s, (+d.exp || 0) * (+S.expMul || 1) * bf.exp);
   const g = Math.round((+d.gold || 0) * (0.6 + Math.random() * 0.8) * (+S.goldMul || 1));
   if (g > 0) { s.p.gold += g; fx({ t: 'gold', x: m.x, y: m.y - 0.3, v: g }); }
-  for (const dr of d.drops || []) if (world.items[dr.item] && Math.random() < (+dr.chance || 0) * (+S.dropMul || 1)) dropItem(dr.item, 1, m.x, m.y);
+  for (const dr of d.drops || []) if (world.items[dr.item] && Math.random() < (+dr.chance || 0) * (+S.dropMul || 1) * bf.drop) dropItem(dr.item, 1, m.x, m.y);
   for (const [nid, q] of Object.entries(s.p.quests)) { const npc = world.npcs[nid]; if (npc && npc.quest && !q.done && npc.quest.mon === m.d) { q.n = Math.min((q.n || 0) + 1, npc.quest.count); if (q.n === npc.quest.count) toast(s, `퀘스트 완료 조건 달성! ${npc.name}에게 돌아가세요`, '#ffd45a'); } }
-  if (d.boss) io.emit('chat', { sys: 1, text: `👑 ${s.p.name} 님이 보스 [${d.name}]을(를) 쓰러뜨렸습니다!` });
+  if (d.boss) { io.emit('chat', { sys: 1, text: `👑 ${s.p.name} 님이 보스 [${d.name}]을(를) 쓰러뜨렸습니다!` }); chron('👑', `${s.p.name} 님이 보스 [${d.name}]을(를) 쓰러뜨렸다.`); }
   pushMe(s);
 }
 function hitMonster(m, s, raw, crit, sk) {
@@ -353,7 +404,7 @@ function monsterSkill(m, d, sk, tgt, ux, uy) {
 }
 function playerSkill(s, sk, ax, ay, tx, ty) {
   const st = stats(s); const pow = +sk.pow || 1.5, r = +sk.r || 1.5, range = +sk.range || 6; const dmg = st.atk * pow;
-  if (sk.kind === 'aoe') { fx({ t: 'skill', sk: sk.id, x: s.x, y: s.y, r, by: s.sid }); hitArea(s.x, s.y, r, dmg, s, sk.id); }
+  if (sk.kind === 'aoe') { fx({ t: 'skill', sk: sk.id, x: s.x, y: s.y, r, by: s.sid }); hitArea(s.x, s.y, r, dmg, s, sk.id); hitPlayers(s, s.x, s.y, r, dmg); }
   else if (sk.kind === 'target') { let dx = tx - s.x, dy = ty - s.y; const l = Math.hypot(dx, dy); if (l > range) { dx = dx / l * range; dy = dy / l * range; } const px = s.x + dx, py = s.y + dy; fx({ t: 'skill', sk: sk.id, x: px, y: py, r, by: s.sid }); setTimeout(() => { if (sessions.has(s.sid)) hitArea(px, py, r, dmg, s, sk.id); }, 250); }
   else if (sk.kind === 'proj') { const sp = +sk.speed || 10; projs.push({ id: projSeq++, x: s.x + ax * 0.4, y: s.y - 0.1 + ay * 0.4, vx: ax * sp, vy: ay * sp, life: range / sp, own: s.sid, dmg, crit: Math.random() < 0.12, k: 'sk:' + sk.id, r: +sk.r || 0, pierce: +sk.pierce || 0, sk: sk.id }); fx({ t: 'skill', sk: sk.id, x: s.x, y: s.y, r: 0.6, cast: 1, by: s.sid }); }
   else if (sk.kind === 'dash') {
@@ -375,15 +426,16 @@ function tick() {
     let spd = (+d.speed || 1.5) * (night && +d.night ? 1.4 : 1);
     let tgt = m.target ? sessions.get(m.target) : null;
     if (tgt && (tgt.dead || Math.hypot(tgt.x - m.x, tgt.y - m.y) > 16)) { tgt = null; m.target = null; }
-    if (tgt) { const z = zoneAt(tgt.x, tgt.y); if (z && z.safe) { tgt = null; m.target = null; } }
+    if (tgt && !m.inv) { const z = zoneAt(tgt.x, tgt.y); if (z && z.safe) { tgt = null; m.target = null; } }
     const aggressive = beh === 'melee' || beh === 'ranged' || beh === 'still' || (night && +d.night && beh !== 'coward');
     if (!tgt && aggressive) {
       let best = null, bd = (+d.aggro || 5) * (night ? 1.3 : 1);
-      for (const s of plist) { const z = zoneAt(s.x, s.y); if (z && z.safe) continue; const dd = Math.hypot(s.x - m.x, s.y - m.y); if (dd < bd) { bd = dd; best = s; } }
+      for (const s of plist) { const z = zoneAt(s.x, s.y); if (z && z.safe && !m.inv) continue; const dd = Math.hypot(s.x - m.x, s.y - m.y); if (dd < bd) { bd = dd; best = s; } }
       if (best) { tgt = best; m.target = best.sid; }
     }
     const homeD = Math.hypot(m.x - m.hx, m.y - m.hy);
-    if (tgt && homeD > 22) { tgt = null; m.target = null; m.returning = true; }
+    if (tgt && homeD > 22 && !m.inv) { tgt = null; m.target = null; m.returning = true; }
+    if (m.inv && !tgt) { m.hx = world.settings.spawnX + 0.5; m.hy = world.settings.spawnY + 0.5; }
     let vx = 0, vy = 0;
     if (m.returning) { const dx = m.hx - m.x, dy = m.hy - m.y, dd = Math.hypot(dx, dy); if (dd < 0.5) { m.returning = false; m.hp = +d.hp; } else { vx = dx / dd; vy = dy / dd; spd *= 1.5; } }
     else if (tgt) {
@@ -414,13 +466,14 @@ function tick() {
     if (solidAt(Math.floor(p.x), Math.floor(p.y))) { const t = tileDef(world.ground[Math.floor(p.y) * world.W + Math.floor(p.x)]); if (!(t && (t === BT.water || t === BT.deep))) return false; }
     const pr = p.r || 0;
     if (p.own === 'm') { for (const s of plist) if (Math.hypot(s.x - p.x, s.y - p.y) < 0.55 + pr) { if (p.hit && p.hit.has(s.sid)) continue; hurtPlayer(s, p.dmg, p.src); if (!p.pierce) return false; (p.hit = p.hit || new Set()).add(s.sid); } }
-    else { const s = sessions.get(p.own); for (const m of [...mons.values()]) { const d = world.monDefs[m.d]; if (Math.hypot(m.x - p.x, m.y - p.y) < 0.45 + pr + (d ? (+d.size || 1) * 0.3 : 0.3)) { if (p.hit && p.hit.has(m.id)) continue; if (s) hitMonster(m, s, p.dmg, p.crit, p.sk); if (!p.pierce) return false; (p.hit = p.hit || new Set()).add(m.id); } } }
+    else { const s = sessions.get(p.own); if (s) for (const v of plist) { if (v !== s && Math.hypot(v.x - p.x, v.y - p.y) < 0.5 + pr && canPvp(s, v)) { hurtPlayer(v, p.dmg, s.p.name, s); if (!p.pierce) return false; } } for (const m of [...mons.values()]) { const d = world.monDefs[m.d]; if (Math.hypot(m.x - p.x, m.y - p.y) < 0.45 + pr + (d ? (+d.size || 1) * 0.3 : 0.3)) { if (p.hit && p.hit.has(m.id)) continue; if (s) hitMonster(m, s, p.dmg, p.crit, p.sk); if (!p.pierce) return false; (p.hit = p.hit || new Set()).add(m.id); } } }
     return true;
   });
   // 스폰
   for (const sp of Object.values(world.spawns)) {
     if (!world.monDefs[sp.mon]) continue; let c = 0; for (const m of mons.values()) if (m.sp === sp.id) c++;
-    if (c < (+sp.max || 1) && now >= (spawnTimers[sp.id] || 0)) { const p = randFree(sp.x + 0.5, sp.y + 0.5, +sp.r || 4); if (p) spawnMonster(sp.mon, p.x, p.y, sp.id); spawnTimers[sp.id] = now + 400; }
+    const ev = world.eco[sp.mon] == null ? 1 : world.eco[sp.mon]; const mx = ev < 0.15 ? 0 : Math.max(1, Math.round((+sp.max || 1) * Math.min(1.5, ev)));
+    if (c < mx && now >= (spawnTimers[sp.id] || 0)) { const p = randFree(sp.x + 0.5, sp.y + 0.5, +sp.r || 4); if (p) spawnMonster(sp.mon, p.x, p.y, sp.id); spawnTimers[sp.id] = now + 400; }
   }
   // 줍기
   for (const [id, d] of drops) {
@@ -431,7 +484,7 @@ function tick() {
 }
 let slowT = 0;
 function slowTick() {
-  const now = Date.now();
+  const now = Date.now(); worldTick(now);
   for (const s of sessions.values()) {
     const st = s.st || stats(s); const tx = Math.floor(s.x), ty = Math.floor(s.y); if (tx < 0 || ty < 0 || tx >= world.W || ty >= world.H) continue;
     const td = tileDef(world.ground[ty * world.W + tx]);
@@ -447,7 +500,7 @@ function slowTick() {
 }
 function broadcastState() {
   const wt = worldTime(); const nowB = Date.now();
-  const P = [...sessions.values()].map(s => [s.sid, s.p.name, +s.x.toFixed(2), +s.y.toFixed(2), s.dir, s.moving ? 1 : 0, s.p.hp, (s.st || stats(s)).mhp, s.p.lv, s.p.look, s.p.eq.weapon || '', s.admin ? 1 : 0, s.atkT || 0, s.p.skin || '', s.castT || 0, s.castSk || '']);
+  const P = [...sessions.values()].map(s => [s.sid, s.p.name, +s.x.toFixed(2), +s.y.toFixed(2), s.dir, s.moving ? 1 : 0, s.p.hp, (s.st || stats(s)).mhp, s.p.lv, s.p.look, s.p.eq.weapon || '', s.admin ? 1 : 0, s.atkT || 0, s.p.skin || '', s.castT || 0, s.castSk || '', (s.p.outlaw || 0) > nowB ? 1 : 0, s.p.karma || 0]);
   for (const s of sessions.values()) {
     const so = io.sockets.sockets.get(s.sid); if (!so) continue; const R = 30;
     const M = []; for (const m of mons.values()) if (Math.abs(m.x - s.x) < R && Math.abs(m.y - s.y) < R) M.push([m.id, m.d, +m.x.toFixed(2), +m.y.toFixed(2), m.hp, m.dir, m.mv, m.target ? 1 : 0, m.atkShow || 0, m.skShow || 0]);
@@ -460,9 +513,116 @@ function broadcastState() {
 setInterval(tick, 100);
 setInterval(slowTick, 1000);
 
+// ================= MMO 월드 시스템 =================
+const now_ = () => Date.now();
+function chron(ic, txt) { const e = { t: Date.now(), ic, txt }; world.chron.push(e); if (world.chron.length > 400) world.chron.splice(0, world.chron.length - 400); io.emit('chron', e); saveSoon(); }
+function buffMul() { const b = world.state.buff; return b && b.until > Date.now() ? { exp: +b.exp || 1, drop: +b.drop || 1 } : { exp: 1, drop: 1 }; }
+function sessByKey(k) { for (const x of sessions.values()) if (x.key === k) return x; return null; }
+// --- 생태계 ---
+function ecoKill(d, s) {
+  if (!world.firsts[d.id]) { world.firsts[d.id] = s.p.name; chron('⭐', `${s.p.name} 님이 세계 최초로 [${d.name}]을(를) 처치했다.`); }
+  const before = world.eco[d.id] == null ? 1 : world.eco[d.id]; const after = Math.max(0, before - (+d.boss ? 0.25 : 0.02)); world.eco[d.id] = after;
+  if (before >= 0.3 && after < 0.3) chron('⚠️', `[${d.name}]의 개체 수가 급감했다. 멸종 위기!`);
+  if (before >= 0.15 && after < 0.15) chron('💀', `[${d.name}]이(가) 이 땅에서 자취를 감췄다. (멸종)`);
+  world.state.threat = Math.max(0, world.state.threat - (+d.boss ? 8 : 0.25));
+}
+let ecoT = 0, marketT = 0, worldBT = 0;
+function worldTick(now) {
+  const W = world, st = W.state;
+  // 다시 자라기
+  if (W.regrow.length) { const keep = []; for (const r of W.regrow) { if (now < r.at) { keep.push(r); continue; } const cur = W.deco[r.i]; if (cur === '' || cur === 'stump') { W.deco[r.i] = r.o; io.emit('tiles', { d: [[r.i, r.o]] }); } } W.regrow = keep; }
+  // 작물
+  const rain = W.settings.weather === 'rain' || W.settings.weather === 'storm';
+  for (const [k, c] of Object.entries(W.crops)) { const i = +k; if (!W.deco[i] || !W.deco[i].startsWith('crop')) { delete W.crops[k]; continue; } if (c.stage < 3 && now >= c.next) { c.stage++; c.next = now + (+W.settings.cropTime || 60) * 1000 * (rain ? 0.5 : 1); W.deco[i] = 'crop' + c.stage; io.emit('tiles', { d: [[i, W.deco[i]]] }); } }
+  // 생태계 & 위협도 (1분마다)
+  if (now - ecoT > 60000) { ecoT = now; let over = 0;
+    for (const d of Object.values(W.monDefs)) { const v = W.eco[d.id] == null ? 1 : W.eco[d.id]; let nv = v < 1 ? v + 0.015 : Math.min(1.5, v + 0.004); if (v < 0.6 && nv >= 0.6) chron('🌱', `[${d.name}]의 개체 수가 회복되고 있다.`); if (v < 1.3 && nv >= 1.3) chron('📈', `[${d.name}]이(가) 너무 많이 불어났다! 주변이 위험해지고 있다.`); W.eco[d.id] = +nv.toFixed(3); over += Math.max(0, nv - 1); }
+    if (sessions.size) st.threat = Math.min(100, st.threat + 0.9 + over * 2);
+    for (const k in W.market) { W.market[k] *= 0.93; if (Math.abs(W.market[k]) < 0.3) delete W.market[k]; }
+    if (st.threat >= 100 && !st.inv && sessions.size) startInvasion();
+  }
+  if (st.inv) { const v = st.inv; if (v.killed >= v.need) endInvasion(true); else if (now > v.until) endInvasion(false); }
+  if (now - marketT > 15000) { marketT = now; io.emit('market', { m: W.market, looted: st.looted > now ? 1 : 0 }); }
+  if (now - worldBT > 3000) { worldBT = now; io.emit('world', worldInfo()); }
+  for (const x of sessions.values()) { const z = claimAt(x.x, x.y); const cid = z ? z.id : ''; if (cid !== x.claimIn) { x.claimIn = cid; if (z) toast(x, `🚩 ${z.name}의 영토${z.owner === x.key ? ' (내 땅)' : ''}`, '#ffd45a'); } }
+}
+function worldInfo() { const st = world.state, now = Date.now(); return { threat: +st.threat.toFixed(1), inv: st.inv ? { until: st.inv.until, killed: st.inv.killed, need: st.inv.need, sp: st.inv.sp } : null, buff: st.buff && st.buff.until > now ? st.buff : null, looted: st.looted > now ? st.looted : 0, eco: world.eco, online: sessions.size }; }
+// --- 침공 ---
+function startInvasion() {
+  const st = world.state; const defsL = Object.values(world.monDefs).filter(d => !+d.boss && !+d.fly); if (!defsL.length) return;
+  defsL.sort((a, b) => (world.eco[b.id] == null ? 1 : world.eco[b.id]) - (world.eco[a.id] == null ? 1 : world.eco[a.id]));
+  const pick = defsL.slice(0, 2); const N = 8 + sessions.size * 4; const cx = world.settings.spawnX + 0.5, cy = world.settings.spawnY + 0.5; let made = 0;
+  for (let k = 0; k < N * 3 && made < N; k++) { const a = Math.random() * Math.PI * 2, r = 15 + Math.random() * 5; const p = randFree(cx + Math.cos(a) * r, cy + Math.sin(a) * r, 1.5); if (!p) continue; const m = spawnMonster(pick[made % pick.length].id, p.x, p.y, null); if (m) { m.inv = true; m.hx = cx; m.hy = cy; made++; } }
+  const boss = Object.values(world.monDefs).find(d => +d.boss); if (boss && sessions.size >= 3) { const p = randFree(cx + 18, cy, 2); if (p) { const m = spawnMonster(boss.id, p.x, p.y, null); if (m) { m.inv = true; m.hx = cx; m.hy = cy; made++; } } }
+  st.inv = { until: Date.now() + 5 * 60000, need: Math.ceil(made * 0.8), killed: 0, parts: {}, sp: pick.map(d => d.name).join('·') };
+  io.emit('announce', { text: `🔥 침공! ${st.inv.sp} 무리가 마을로 몰려온다! (5분 안에 ${st.inv.need}마리를 막아라)`, color: '#ff5a5a' });
+  chron('🔥', `${st.inv.sp} 무리가 마을을 침공했다.`);
+}
+function endInvasion(win) {
+  const st = world.state, v = st.inv; st.inv = null; for (const m of [...mons.values()]) if (m.inv) { mons.delete(m.id); fx({ t: 'die', x: m.x, y: m.y, size: 1 }); }
+  const top = Object.entries(v.parts).sort((a, b) => b[1] - a[1]).slice(0, 3).map(([k, n]) => `${(world.players[k] || {}).name || k}(${n})`);
+  if (win) {
+    for (const [k, n] of Object.entries(v.parts)) { const p = world.players[k]; if (!p) continue; p.gold += 100 + n * 30; p.karma = (p.karma || 0) + 3; p.defended = (p.defended || 0) + 1; const x = sessByKey(k); if (x) { toast(x, `🛡️ 방어 성공! 보상 ${100 + n * 30}G`, '#ffd45a'); pushMe(x); } }
+    st.buff = { exp: 1.5, drop: 1.3, until: Date.now() + 30 * 60000, why: '침공 방어 성공' }; st.threat = 10;
+    io.emit('announce', { text: '🛡️ 침공을 막아냈다! 30분간 경험치 ×1.5', color: '#7ee787' }); chron('🛡️', `마을이 침공을 막아냈다. 영웅들: ${top.join(', ') || '없음'}`);
+  } else {
+    st.looted = Date.now() + 30 * 60000; st.threat = 40; const z = zoneAt(world.settings.spawnX, world.settings.spawnY); const broke = [];
+    if (z) { const cand = []; for (let y = z.y; y < z.y + z.h; y++) for (let x = z.x; x < z.x + z.w; x++) { const i = y * world.W + x; if (['lamp', 'fence', 'well', 'torch', 'crate', 'barrel', 'sign', 'table'].includes(world.deco[i])) cand.push(i); } for (let k = 0; k < 6 && cand.length; k++) { const i = cand.splice(Math.floor(Math.random() * cand.length), 1)[0]; world.ruins.push({ i, o: world.deco[i] }); world.deco[i] = 'rubble'; broke.push([i, 'rubble']); } if (broke.length) io.emit('tiles', { d: broke }); }
+    io.emit('announce', { text: '💔 마을이 약탈당했다… 30분간 물가 폭등. 잔해를 고쳐 마을을 되살리자!', color: '#ff7a7a' }); chron('💔', `마을이 약탈당했다. 시설 ${broke.length}곳이 부서졌다.`);
+  }
+  saveSoon();
+}
+// --- 경제 ---
+function priceBuy(it) { const s0 = world.market[it.id] || 0; return Math.max(1, Math.round((+it.price || 0) * clamp(1 - s0 * 0.015, 0.5, 2.5) * (world.state.looted > Date.now() ? 1.5 : 1))); }
+function priceSell(it) { const s0 = world.market[it.id] || 0; return Math.max(0, Math.floor((+it.price || 0) / 2 * clamp(1 - s0 * 0.02, 0.2, 1.5))); }
+// --- 영토 ---
+function claimAt(x, y) { for (const c of Object.values(world.claims)) if (Math.abs(Math.floor(x) - c.x) <= c.r && Math.abs(Math.floor(y) - c.y) <= c.r) return c; return null; }
+function canBuild(s, x, y) { if (s.admin) return true; const z = zoneAt(x, y); if (z && z.safe) return false; const c = claimAt(x, y); if (!c) return true; return c.owner === s.key || (c.friends || []).includes(s.key); }
+// --- PK ---
+function canPvp(a, b) { const m = world.settings.pvp || 'off'; if (m === 'off' || a === b) return false; const za = zoneAt(a.x, a.y), zb = zoneAt(b.x, b.y); if ((za && za.safe) || (zb && zb.safe)) return false; if (m === 'zone') return !!(za && za.pvp && zb && zb.pvp); return true; }
+function onPlayerKill(k, v) {
+  const now = Date.now(); const kp = k.p, vp = v.p;
+  if ((vp.outlaw || 0) > now) { const b = vp.bounty || 0; kp.gold += b; vp.bounty = 0; vp.outlaw = 0; kp.karma = (kp.karma || 0) + 5; chron('⚖️', `${kp.name} 님이 현상수배범 ${vp.name}을(를) 처단했다. (현상금 ${b}G)`); toast(k, `⚖️ 현상금 ${b}G 획득!`, '#ffd45a');
+    for (let n = 0; n < 2 && vp.inv.length; n++) { const e = vp.inv.splice(Math.floor(Math.random() * vp.inv.length), 1)[0]; dropItem(e.id, e.n, v.x, v.y); } }
+  else { kp.karma = (kp.karma || 0) - 15; kp.outlaw = now + 10 * 60000; kp.bounty = (kp.bounty || 0) + 50 + vp.lv * 10; kp.pk = (kp.pk || 0) + 1; chron('🩸', `${kp.name} 님이 ${vp.name} 님을 살해했다. 현상금 ${kp.bounty}G가 걸렸다!`); io.emit('announce', { text: `🩸 ${kp.name} 현상수배! 현상금 ${kp.bounty}G`, color: '#ff4a4a' }); }
+  pushMe(k);
+}
+function hitPlayers(s, x, y, r, dmg, cone) { for (const v of sessions.values()) { if (v === s || v.dead) continue; const dx = v.x - x, dy = v.y - y, dd = Math.hypot(dx, dy); if (dd > r) continue; if (cone && dd > 0.6 && (dx * cone[0] + dy * cone[1]) / dd < 0.25) continue; if (!canPvp(s, v)) continue; hurtPlayer(v, dmg, s.p.name, s); } }
+// --- 채집 / 부수기 ---
+const objHits = new Map();
+function giveOrDrop(s, id, n, x, y) { if (!world.items[id] || n <= 0) return; if (!addItem(s.p, id, n)) dropItem(id, n, x, y); }
+function hitObject(s, i) {
+  const o = world.deco[i]; if (!o) return false; const x = i % world.W, y = Math.floor(i / world.W); const od = objDef(o); if (!od) return false;
+  const built = world.built[i]; const crop = o === 'crop3' || (world.crops[i] && o.startsWith('crop'));
+  const hv = HARVEST[o] || (world.objDefs[o] && world.objDefs[o].hItem ? { hits: +world.objDefs[o].hHits || 3, drops: [[world.objDefs[o].hItem, +world.objDefs[o].hMin || 1, +world.objDefs[o].hMax || 1]], to: '', regrow: +world.objDefs[o].hRegrow || 0 } : null);
+  if (!built && !hv && !crop && o !== 'rubble') return false;
+  if (!canBuild(s, x, y) && (built || crop)) { toast(s, '🚩 남의 영토라 건드릴 수 없어요', '#ff7a7a'); return true; }
+  if (!built && !crop && !s.admin) { const z = zoneAt(x, y); if (z && z.safe) return false; }
+  if (o === 'rubble') { toast(s, '잔해는 E로 조사해서 고칠 수 있어요'); return true; }
+  const need = built ? (+(world.items[built.item] || {}).hits || 3) : crop ? 1 : hv.hits;
+  const h = objHits.get(i); const n = (h && Date.now() - h.t < 8000 ? h.n : 0) + 1; objHits.set(i, { n, t: Date.now() });
+  fx({ t: 'chip', i, x: x + 0.5, y: y + 0.6, o });
+  if (n < need) return true;
+  objHits.delete(i); let to = '';
+  if (crop) { const c = world.crops[i]; if (o === 'crop3') { giveOrDrop(s, (c && c.item) || 'it_wheat', 2 + Math.floor(Math.random() * 2), x, y); if (Math.random() < 0.6) giveOrDrop(s, 'it_seed', 1 + Math.floor(Math.random() * 2), x, y); s.p.harvested = (s.p.harvested || 0) + 1; } else giveOrDrop(s, 'it_seed', 1, x, y); delete world.crops[i]; }
+  else if (built) { const it = world.items[built.item]; if (it) giveOrDrop(s, it.id, 1, x, y);
+    const mt = world.meta[i]; if (mt) { for (const e of mt.items || []) if (mt.owner) dropItem(e.id, e.n, x + 0.5, y + 0.5); if (mt.stall) for (const e of mt.stall.list || []) dropItem(e.id, e.n, x + 0.5, y + 0.5); if (mt.claim) { delete world.claims[mt.claim]; sendDefs('claims'); chron('🏳️', `${s.p.name} 님에 의해 ${(world.players[built.by] || {}).name || '누군가'}의 영토 깃발이 뽑혔다.`); } delete world.meta[i]; io.emit('meta', { i, m: null }); if (mt.owner && built.by !== s.key) chron('🗡️', `${s.p.name} 님이 ${(world.players[built.by] || {}).name || '누군가'}의 보관함을 털었다!`); }
+    delete world.built[i]; }
+  else { for (const [it, a, b, ch] of hv.drops) if (Math.random() < (ch == null ? 1 : ch)) giveOrDrop(s, it, a + Math.floor(Math.random() * (b - a + 1)), x, y); to = hv.to || ''; if (hv.regrow) world.regrow.push({ i, o, at: Date.now() + hv.regrow * 1000 }); s.p.harvested = (s.p.harvested || 0) + 1; }
+  world.deco[i] = to; io.emit('tiles', { d: [[i, to]] }); pushMe(s); saveSoon(); return true;
+}
+
 // ---------------- 소켓 ----------------
 const loginFails = new Map();
-function publicDefs() { const { tileDefs, objDefs, monDefs, items, npcs, spawns, zones, settings, skills, skins } = world; return { tileDefs, objDefs, monDefs, items, npcs, spawns, zones, settings, skills, skins }; }
+function publicDefs() { const { tileDefs, objDefs, monDefs, items, npcs, spawns, zones, settings, skills, skins, recipes, projects, claims } = world; return { tileDefs, objDefs, monDefs, items, npcs, spawns, zones, settings, skills, skins, recipes, projects, claims, market: world.market, world: worldInfo(), chron: world.chron.slice(-30) }; }
+function completeProject(pj) {
+  pj.done = true; const top = Object.entries(pj.contrib).sort((a, b) => b[1] - a[1]).slice(0, 3).map(([k, n]) => `${(world.players[k] || {}).name || k}(${n})`); const e = pj.eff || {};
+  if (e.type === 'buff') world.state.buff = { exp: +e.exp || 1.5, drop: +e.drop || 1, until: Date.now() + (+e.min || 60) * 60000, why: pj.name };
+  if (e.type === 'build' && e.rect) { const g = [], d = []; for (let y = e.rect.y; y < e.rect.y + e.rect.h; y++) for (let x = e.rect.x; x < e.rect.x + e.rect.w; x++) { if (x < 0 || y < 0 || x >= world.W || y >= world.H) continue; const i = y * world.W + x; if (e.tile) { world.ground[i] = e.tile; g.push([i, e.tile]); } if (e.obj !== undefined) { world.deco[i] = e.obj; d.push([i, e.obj]); } } io.emit('tiles', { g, d }); }
+  io.emit('announce', { text: `🎉 공동 프로젝트 [${pj.name}] 완성!`, color: '#7ee787' }); chron('🎉', `모두의 힘으로 [${pj.name}]이(가) 완성되었다. 공헌자: ${top.join(', ')}`);
+  if (pj.repeat) setTimeout(() => { pj.done = false; pj.have = {}; pj.contrib = {}; sendDefs('projects'); }, 60 * 60000);
+  saveSoon();
+}
 function sendDefs(k) { io.emit('defs', { k, v: world[k] }); saveSoon(); }
 
 io.on('connection', (so) => {
@@ -515,6 +675,9 @@ io.on('connection', (so) => {
       if (dd > 1.55 + size * 0.35) continue; if (dd > 0.6 && (dx * ax + dy * ay) / dd < 0.25) continue;
       hitMonster(m, s, st.atk, crit);
     }
+    hitPlayers(s, s.x, s.y, 1.6, st.atk, [ax, ay]);
+    // 앞 칸의 오브젝트 채집/부수기
+    const tx = Math.floor(s.x + ax * 0.95), ty = Math.floor(s.y - 0.1 + ay * 0.95); if (tx >= 0 && ty >= 0 && tx < world.W && ty < world.H) { if (!hitObject(s, ty * world.W + tx)) { const t2x = Math.floor(s.x + ax * 0.5), t2y = Math.floor(s.y + ay * 0.5); if (t2x !== tx || t2y !== ty) hitObject(s, t2y * world.W + t2x); } }
   });
 
   so.on('useItem', (o = {}) => {
@@ -545,12 +708,13 @@ io.on('connection', (so) => {
   const nearNpc = id => { const n = world.npcs[id]; return n && Math.hypot(n.x + 0.5 - s.x, n.y + 0.5 - s.y) < 3 ? n : null; };
   so.on('buy', (o = {}) => {
     if (!s) return; const n = nearNpc(str(o.npc)); if (!n) return; const id = str(o.item); if (!(n.shop || []).includes(id)) return; const it = world.items[id]; if (!it) return;
-    const price = Math.max(0, Math.round(+it.price || 0)); if (s.p.gold < price) return toast(s, '골드가 부족해요', '#ff7a7a');
+    if ((s.p.outlaw || 0) > Date.now()) return toast(s, '현상수배범과는 거래 안 해!', '#ff7a7a');
+    const price = priceBuy(it); world.market[id] = (world.market[id] || 0) - 1; if (s.p.gold < price) return toast(s, '골드가 부족해요', '#ff7a7a');
     if (!addItem(s.p, id)) return toast(s, '가방이 가득 찼어요'); s.p.gold -= price; toast(s, `${it.name} 구매!`); pushMe(s); saveSoon();
   });
   so.on('sell', (o = {}) => {
     if (!s) return; const n = nearNpc(str(o.npc)); if (!n || !(n.shop || []).length) return; const idx = num(o.slot, -1); const e = s.p.inv[idx]; if (!e) return; const it = world.items[e.id];
-    const price = Math.floor((it ? +it.price || 0 : 0) / 2); s.p.gold += price; e.n--; if (e.n <= 0) s.p.inv.splice(idx, 1); toast(s, `+${price} 골드`, '#ffd45a'); pushMe(s); saveSoon();
+    if ((s.p.outlaw || 0) > Date.now()) return toast(s, '현상수배범과는 거래 안 해!', '#ff7a7a'); const price = it ? priceSell(it) : 0; if (it) world.market[it.id] = (world.market[it.id] || 0) + 1; s.p.gold += price; e.n--; if (e.n <= 0) s.p.inv.splice(idx, 1); toast(s, `+${price} 골드`, '#ffd45a'); pushMe(s); saveSoon();
   });
   so.on('quest', (o = {}) => {
     if (!s) return; const n = nearNpc(str(o.npc)); if (!n || !n.quest) return; const q = s.p.quests[n.id]; const Q = n.quest;
@@ -562,6 +726,69 @@ io.on('connection', (so) => {
     }
     pushMe(s); saveSoon();
   });
+  const near = (i, d = 2.5) => { const x = i % world.W, y = Math.floor(i / world.W); return Number.isInteger(i) && i >= 0 && i < world.W * world.H && Math.hypot(x + 0.5 - s.x, y + 0.5 - s.y) <= d; };
+  so.on('place', (o = {}) => {
+    if (!s) return; const e = s.p.inv[num(o.slot, -1)]; const i = num(o.i, -1) | 0; if (!e || !near(i, 5.5)) return; const it = world.items[e.id]; if (!it || (it.type !== 'block' && it.type !== 'seed')) return;
+    const x = i % world.W, y = Math.floor(i / world.W);
+    if (!canBuild(s, x, y)) return toast(s, '🚩 여기는 지을 수 없어요 (안전 구역이거나 남의 영토)', '#ff7a7a');
+    for (const v of sessions.values()) if (Math.floor(v.x) === x && Math.floor(v.y) === y && it.type === 'block' && !String(it.place).startsWith('tile:')) return toast(s, '누군가 서 있어요');
+    if (it.type === 'seed') { if (world.ground[i] !== 'farm' || world.deco[i]) return toast(s, '빈 밭에만 심을 수 있어요'); world.deco[i] = 'crop1'; world.crops[i] = { stage: 1, next: Date.now() + (+world.settings.cropTime || 60) * 1000, item: it.yield || 'it_wheat', by: s.key }; io.emit('tiles', { d: [[i, 'crop1']] }); }
+    else if (String(it.place).startsWith('tile:')) { const t = it.place.slice(5); if (!BT[t] && !world.tileDefs[t]) return; if (world.deco[i] && objDef(world.deco[i]) && objDef(world.deco[i]).solid) return toast(s, '위에 물건이 있어요'); if (world.ground[i] === t) return; if (tileDef(world.ground[i]).solid && t !== 'bridge' && !(world.ground[i] === 'water' || world.ground[i] === 'deep')) return toast(s, '여기엔 깔 수 없어요'); world.ground[i] = t; io.emit('tiles', { g: [[i, t]] }); }
+    else { const ob = it.place; if (!objDef(ob)) return; if (world.deco[i]) return toast(s, '이미 무언가 있어요'); if (tileDef(world.ground[i]).solid) return toast(s, '여기엔 놓을 수 없어요');
+      let mt = null; const kind = objDef(ob).kind;
+      if (kind === 'claim') { if (Object.values(world.claims).filter(c => c.owner === s.key).length >= 3 && !s.admin) return toast(s, '영토는 최대 3개까지예요'); const R0 = 5; for (const c of Object.values(world.claims)) if (Math.abs(c.x - x) <= c.r + R0 && Math.abs(c.y - y) <= c.r + R0) return toast(s, '다른 영토와 너무 가까워요'); for (const z of Object.values(world.zones)) if (z.safe && x + R0 >= z.x && x - R0 < z.x + z.w && y + R0 >= z.y && y - R0 < z.y + z.h) return toast(s, '안전 구역 근처엔 영토를 만들 수 없어요');
+        const cid = uid('cl'); world.claims[cid] = { id: cid, owner: s.key, name: s.p.name, x, y, r: R0, friends: [], t: Date.now() }; mt = { claim: cid }; sendDefs('claims'); chron('🚩', `${s.p.name} 님이 (${x}, ${y})에 깃발을 꽂고 영토를 세웠다.`); }
+      if (kind === 'storage' || kind === 'bed') mt = { owner: s.key, oname: s.p.name, items: kind === 'storage' ? [] : undefined };
+      if (kind === 'stall') mt = { stall: { owner: s.key, oname: s.p.name, list: [] } };
+      if (kind === 'sign' || ob === 'sign') mt = { text: str(o.text, 300) || `${s.p.name}의 표지판` };
+      world.deco[i] = ob; world.built[i] = { by: s.key, item: it.id }; io.emit('tiles', { d: [[i, ob]] }); if (mt) { world.meta[i] = mt; io.emit('meta', { i, m: mt }); } }
+    e.n--; if (e.n <= 0) s.p.inv.splice(s.p.inv.indexOf(e), 1); s.p.built = (s.p.built || 0) + 1;
+    if (s.p.built === 100 || s.p.built === 500) chron('🏗️', `${s.p.name} 님이 블록 ${s.p.built}개를 쌓아 올린 건축가가 되었다.`);
+    pushMe(s); saveSoon();
+  });
+  so.on('craft', (o = {}) => {
+    if (!s) return; const rc = world.recipes[str(o.id)]; if (!rc || !world.items[rc.out]) return; const times = num(o.times, 1, 1, 50) | 0;
+    if (rc.st) { let ok = false; const tx = Math.floor(s.x), ty = Math.floor(s.y); for (let y = ty - 3; y <= ty + 3 && !ok; y++) for (let x = tx - 3; x <= tx + 3; x++) { if (x < 0 || y < 0 || x >= world.W || y >= world.H) continue; if (world.deco[y * world.W + x] === rc.st) { ok = true; break; } } if (!ok) return toast(s, `${(BO[rc.st] || {}).n || rc.st} 근처에서 만들 수 있어요`, '#ff7a7a'); }
+    const cnt = id => s.p.inv.filter(e => e.id === id).reduce((a, e) => a + e.n, 0);
+    let made = 0; for (let t = 0; t < times; t++) { if (!rc.ins.every(x => cnt(x.id) >= x.n)) break; for (const x of rc.ins) { let left = x.n; for (let k = s.p.inv.length - 1; k >= 0 && left > 0; k--) { const e = s.p.inv[k]; if (e.id !== x.id) continue; const take = Math.min(left, e.n); e.n -= take; left -= take; if (e.n <= 0) s.p.inv.splice(k, 1); } } giveOrDrop(s, rc.out, rc.n || 1, s.x, s.y); made++; }
+    if (!made) return toast(s, '재료가 부족해요', '#ff7a7a'); toast(s, `🔨 ${world.items[rc.out].name} x${made * (rc.n || 1)} 제작!`, '#9fe2ff'); fx({ t: 'chip', x: s.x, y: s.y - 0.3, o: 'craft' }); pushMe(s); saveSoon();
+  });
+  const canOpen = (i, mt) => s.admin || mt.owner === s.key || (() => { const c = claimAt(i % world.W, Math.floor(i / world.W)); return c && (c.owner === s.key || (c.friends || []).includes(s.key)); })();
+  so.on('storage', (o = {}) => {
+    if (!s) return; const i = num(o.i, -1) | 0; if (!near(i)) return; const mt = world.meta[i]; if (!mt || !Array.isArray(mt.items) || world.deco[i] !== 'storage' && !(objDef(world.deco[i]) || {}).kind === 'storage') return; if (!canOpen(i, mt)) return toast(s, `🔒 ${mt.oname || '누군가'}의 보관함이에요`, '#ff7a7a');
+    if (o.act === 'put') { const k = num(o.slot, -1); const e = s.p.inv[k]; if (!e) return; if (mt.items.length >= 20) return toast(s, '보관함이 가득 찼어요'); s.p.inv.splice(k, 1); const ex = mt.items.find(x => x.id === e.id && STACKABLE[(world.items[e.id] || {}).type]); if (ex) ex.n += e.n; else mt.items.push(e); }
+    else if (o.act === 'take') { const k = num(o.k, -1); const e = mt.items[k]; if (!e) return; if (!addItem(s.p, e.id, e.n)) return toast(s, '가방이 가득 찼어요'); mt.items.splice(k, 1); }
+    so.emit('storageData', { i, items: mt.items, oname: mt.oname }); pushMe(s); saveSoon();
+  });
+  so.on('stall', (o = {}) => {
+    if (!s) return; const i = num(o.i, -1) | 0; if (!near(i, 3)) return; const mt = world.meta[i]; if (!mt || !mt.stall) return; const st = mt.stall; const mine = st.owner === s.key || s.admin;
+    if (o.act === 'list' && mine) { const e = s.p.inv[num(o.slot, -1)]; if (!e) return; if (st.list.length >= 12) return toast(s, '노점은 12칸까지예요'); s.p.inv.splice(s.p.inv.indexOf(e), 1); st.list.push({ id: e.id, n: e.n, price: num(o.price, 10, 1, 1e8) | 0 }); }
+    else if (o.act === 'unlist' && mine) { const e = st.list[num(o.k, -1)]; if (!e) return; if (!addItem(s.p, e.id, e.n)) return toast(s, '가방이 가득 찼어요'); st.list.splice(st.list.indexOf(e), 1); }
+    else if (o.act === 'buy' && !mine) { const e = st.list[num(o.k, -1)]; if (!e) return; if (s.p.gold < e.price) return toast(s, '골드가 부족해요', '#ff7a7a'); if (!addItem(s.p, e.id, 1)) return toast(s, '가방이 가득 찼어요'); s.p.gold -= e.price; e.n--; if (e.n <= 0) st.list.splice(st.list.indexOf(e), 1);
+      const op = world.players[st.owner]; if (op) { op.gold += e.price; op.sales = (op.sales || 0) + e.price; const x = sessByKey(st.owner); if (x) { toast(x, `💰 노점에서 ${(world.items[e.id] || {}).name} 판매! +${e.price}G (구매자: ${s.p.name})`, '#ffd45a'); pushMe(x); } } toast(s, `${(world.items[e.id] || {}).name} 구매!`); }
+    else if (o.act === 'name' && mine) st.title = str(o.title, 30);
+    io.emit('meta', { i, m: mt }); so.emit('stallData', { i, st }); pushMe(s); saveSoon();
+  });
+  so.on('bed', (o = {}) => { if (!s) return; const i = num(o.i, -1) | 0; if (!near(i)) return; if (world.deco[i] !== 'bed') return; const mt = world.meta[i]; if (mt && mt.owner && mt.owner !== s.key && !canOpen(i, mt)) return toast(s, '남의 침대예요'); s.p.home = { x: i % world.W, y: Math.floor(i / world.W) }; toast(s, '🛏️ 이제 여기서 부활해요', '#9fe2ff'); saveSoon(); });
+  so.on('repair', (o = {}) => {
+    if (!s) return; const i = num(o.i, -1) | 0; if (!near(i)) return; if (world.deco[i] !== 'rubble') return; const r = world.ruins.find(x => x.i === i);
+    const cnt = id => s.p.inv.filter(e => e.id === id).reduce((a, e) => a + e.n, 0); if (cnt('it_wood') < 2 || cnt('it_stone') < 1) return toast(s, '수리에 나무 2, 돌 1이 필요해요', '#ff7a7a');
+    for (const [id, n0] of [['it_wood', 2], ['it_stone', 1]]) { let left = n0; for (let k = s.p.inv.length - 1; k >= 0 && left > 0; k--) { const e = s.p.inv[k]; if (e.id !== id) continue; const t = Math.min(left, e.n); e.n -= t; left -= t; if (e.n <= 0) s.p.inv.splice(k, 1); } }
+    const to = r ? r.o : ''; world.ruins = world.ruins.filter(x => x.i !== i); world.deco[i] = to; io.emit('tiles', { d: [[i, to]] }); s.p.karma = (s.p.karma || 0) + 1; s.p.contrib = (s.p.contrib || 0) + 3; toast(s, '🔧 수리 완료! (선행 +1)', '#7ee787');
+    if (!world.ruins.length) chron('🔧', `${s.p.name} 님의 손으로 마을 복구가 끝났다.`); pushMe(s); saveSoon();
+  });
+  so.on('contribute', (o = {}) => {
+    if (!s) return; const pj = world.projects[str(o.project)]; if (!pj || pj.done) return; let ok = false; for (const [k, m] of Object.entries(world.meta)) if (m.project === pj.id && near(+k, 3.5)) ok = true; if (!ok && !s.admin) return toast(s, '게시판 근처에서 기부할 수 있어요');
+    const nd = pj.need.find(x => x.id === o.item); if (!nd) return; const left = nd.n - (pj.have[nd.id] || 0); const have = s.p.inv.filter(e => e.id === nd.id).reduce((a, e) => a + e.n, 0); let n = Math.min(left, have, num(o.n, 1, 1, 9999) | 0); if (n <= 0) return toast(s, '줄 수 있는 재료가 없어요');
+    const give = n; for (let k = s.p.inv.length - 1; k >= 0 && n > 0; k--) { const e = s.p.inv[k]; if (e.id !== nd.id) continue; const t = Math.min(n, e.n); e.n -= t; n -= t; if (e.n <= 0) s.p.inv.splice(k, 1); }
+    pj.have[nd.id] = (pj.have[nd.id] || 0) + give; pj.contrib[s.key] = (pj.contrib[s.key] || 0) + give; s.p.contrib = (s.p.contrib || 0) + give; if (give >= 10) s.p.karma = (s.p.karma || 0) + Math.floor(give / 10);
+    toast(s, `🙏 ${(world.items[nd.id] || {}).name} ${give}개 기부!`, '#9fe2ff');
+    if (pj.need.every(x => (pj.have[x.id] || 0) >= x.n)) completeProject(pj);
+    sendDefs('projects'); pushMe(s);
+  });
+  so.on('claimFriend', (o = {}) => { if (!s) return; const c = world.claims[str(o.id)]; if (!c || (c.owner !== s.key && !s.admin)) return; const k = str(o.name, 12).toLowerCase(); if (!world.players[k]) return toast(s, '그런 모험가는 없어요'); c.friends = c.friends || []; if (o.remove) c.friends = c.friends.filter(x => x !== k); else if (!c.friends.includes(k)) c.friends.push(k); sendDefs('claims'); toast(s, o.remove ? '친구 제외' : `${world.players[k].name}님이 이제 여기서 건축할 수 있어요`); });
+  so.on('getChron', () => { if (!s) return; const P = Object.values(world.players); const top = (f, n = 10) => P.map(p => ({ name: p.name, v: f(p) || 0 })).filter(x => x.v).sort((a, b) => b.v - a.v).slice(0, n);
+    so.emit('chronData', { list: world.chron.slice(-200), ranks: { lv: top(p => p.lv * 1e6 + p.exp), kills: top(p => p.kills), contrib: top(p => p.contrib), karma: top(p => p.karma), villain: top(p => -(p.karma || 0)), rich: top(p => p.gold), built: top(p => p.built), sales: top(p => p.sales) }, firsts: world.firsts, info: worldInfo() }); });
   so.on('openChest', (o = {}) => {
     if (!s) return; const i = num(o.i, -1); const x = i % world.W, y = Math.floor(i / world.W);
     if (Math.hypot(x + 0.5 - s.x, y + 0.5 - s.y) > 2.2) return; const od = objDef(world.deco[i]); if (!od || od.kind !== 'chest') return;
@@ -611,14 +838,14 @@ io.on('connection', (so) => {
       case 'paint': { const g = []; for (const [i, t] of (o.cells || []).slice(0, 20000)) { if (!inb(i)) continue; if (!BT[t] && !world.tileDefs[t]) continue; world.ground[i] = t; g.push([i, t]); } io.emit('tiles', { g }); saveSoon(); break; }
       case 'deco': { const d = []; for (const [i, t] of (o.cells || []).slice(0, 20000)) { if (!inb(i)) continue; const v = t && (BO[t] || world.objDefs[t]) ? t : ''; world.deco[i] = v; if (world.meta[i] && !(o.keepMeta)) { delete world.meta[i]; io.emit('meta', { i, m: null }); } d.push([i, v]); } io.emit('tiles', { d }); saveSoon(); break; }
       case 'meta': { const i = o.i; if (!inb(i)) return; const m = o.m || null; let v = null;
-        if (m) { v = {}; if (m.text != null) v.text = str(m.text, 600); if (m.warp) v.warp = { x: num(m.warp.x, 0, 0, W - 1), y: num(m.warp.y, 0, 0, H - 1) }; if (m.items) v.items = m.items.slice(0, 10).map(e => ({ id: str(e.id), n: num(e.n, 1, 1, 99) })); if (m.gold) v.gold = num(m.gold, 0, 0, 1e7); if (m.key) v.key = str(m.key); }
+        if (m) { v = {}; if (m.text != null) v.text = str(m.text, 600); if (m.warp) v.warp = { x: num(m.warp.x, 0, 0, W - 1), y: num(m.warp.y, 0, 0, H - 1) }; if (m.items) v.items = m.items.slice(0, 10).map(e => ({ id: str(e.id), n: num(e.n, 1, 1, 99) })); if (m.gold) v.gold = num(m.gold, 0, 0, 1e7); if (m.key) v.key = str(m.key); if (m.project) v.project = str(m.project); }
         if (v) world.meta[i] = v; else delete world.meta[i];
         if (o.obj !== undefined) { world.deco[i] = o.obj; io.emit('tiles', { d: [[i, o.obj]] }); }
         io.emit('meta', { i, m: v }); saveSoon(); break; }
       case 'tileDef': { const d = o.def || {}; const id = d.id && world.tileDefs[d.id] ? d.id : uid('tl'); const an = anims(d.anims, 'tile'); world.tileDefs[id] = { id, anims: an, n: str(d.n, 20) || '새 타일', img: img(d.img) || firstFrame(an, 'idle'), solid: d.solid ? 1 : 0, dmg: num(d.dmg, 0, 0, 999), heal: num(d.heal, 0, 0, 999), slow: d.slow ? 1 : 0, light: d.light ? 1 : 0, anim: d.anim ? 1 : 0 }; sendDefs('tileDefs'); so.emit('created', { k: 'tileDefs', id }); break; }
-      case 'objDef': { const d = o.def || {}; const id = d.id && world.objDefs[d.id] ? d.id : uid('ob'); const an = anims(d.anims, 'obj'); world.objDefs[id] = { id, anims: an, n: str(d.n, 20) || '새 오브젝트', img: img(d.img) || firstFrame(an, 'idle'), solid: d.solid ? 1 : 0, light: num(d.light, 0, 0, 3), kind: ['', 'chest', 'sign', 'heal', 'portal'].includes(d.kind) ? d.kind : '', scale: num(d.scale, 1, 0.5, 4), tall: d.tall ? 1 : 0 }; sendDefs('objDefs'); so.emit('created', { k: 'objDefs', id }); break; }
+      case 'objDef': { const d = o.def || {}; const id = d.id && world.objDefs[d.id] ? d.id : uid('ob'); const an = anims(d.anims, 'obj'); world.objDefs[id] = { id, anims: an, n: str(d.n, 20) || '새 오브젝트', img: img(d.img) || firstFrame(an, 'idle'), solid: d.solid ? 1 : 0, light: num(d.light, 0, 0, 3), kind: ['', 'chest', 'sign', 'heal', 'portal', 'storage', 'bed', 'stall', 'board', 'monument', 'station'].includes(d.kind) ? d.kind : '', scale: num(d.scale, 1, 0.5, 4), tall: d.tall ? 1 : 0, hItem: world.items[d.hItem] ? d.hItem : '', hMin: num(d.hMin, 1, 0, 99), hMax: num(d.hMax, 1, 0, 99), hHits: num(d.hHits, 3, 1, 99), hRegrow: num(d.hRegrow, 0, 0, 86400) }; sendDefs('objDefs'); so.emit('created', { k: 'objDefs', id }); break; }
       case 'bulkDefs': { const k = o.k === 'objDefs' ? 'objDefs' : 'tileDefs'; for (const d of (o.defs || []).slice(0, 256)) { const id = uid(k === 'objDefs' ? 'ob' : 'tl'); world[k][id] = k === 'objDefs' ? { id, n: str(d.n, 20), img: img(d.img), solid: d.solid ? 1 : 0, light: 0, kind: '', scale: 1, tall: 0 } : { id, n: str(d.n, 20), img: img(d.img), solid: d.solid ? 1 : 0, dmg: 0, heal: 0, slow: 0 }; } sendDefs(k); break; }
-      case 'del': { const k = o.k; const id = str(o.id); if (!['tileDefs', 'objDefs', 'monDefs', 'items', 'npcs', 'spawns', 'zones', 'skills', 'skins'].includes(k)) return; delete world[k][id];
+      case 'del': { const k = o.k; const id = str(o.id); if (!['tileDefs', 'objDefs', 'monDefs', 'items', 'npcs', 'spawns', 'zones', 'skills', 'skins', 'recipes', 'projects'].includes(k)) return; delete world[k][id];
         if (k === 'monDefs') { for (const m of [...mons.values()]) if (m.d === id) mons.delete(m.id); for (const sp of Object.values(world.spawns)) if (sp.mon === id) delete world.spawns[sp.id]; sendDefs('spawns'); }
         if (k === 'spawns') for (const m of [...mons.values()]) if (m.sp === id) mons.delete(m.id);
         if (k === 'tileDefs') { const g = []; world.ground.forEach((t, i) => { if (t === id) { world.ground[i] = 'grass'; g.push([i, 'grass']); } }); if (g.length) io.emit('tiles', { g }); }
@@ -629,7 +856,7 @@ io.on('connection', (so) => {
         for (const m of mons.values()) if (m.d === id) m.hp = Math.min(m.hp, world.monDefs[id].hp);
         sendDefs('monDefs'); so.emit('created', { k: 'monDefs', id }); break; }
       case 'item': { const d = o.def || {}; const id = d.id && world.items[d.id] ? d.id : uid('it');
-        const an = anims(d.anims, 'item'); world.items[id] = { id, anims: an, skill: world.skills[d.skill] ? d.skill : '', name: str(d.name, 24) || '새 아이템', img: img(d.img) || firstFrame(an, 'icon') || 'b:gem', type: ITEM_TYPES.includes(d.type) ? d.type : 'material', atk: num(d.atk, 0, -1e5, 1e6), def: num(d.def, 0, -1e5, 1e6), hp: num(d.hp, 0, -1e5, 1e6), spd: num(d.spd, 0, -5, 6), heal: num(d.heal, 0, 0, 1e6), effect: ['heal', 'buff_atk', 'buff_spd', 'home', 'exp', 'full'].includes(d.effect) ? d.effect : '', ranged: d.ranged ? 1 : 0, proj: ['arrow', 'fire', 'ice', 'bubble'].includes(d.proj) ? d.proj : 'fire', cd: num(d.cd, 0, 0, 3000), price: num(d.price, 10, 0, 1e7), rarity: ['common', 'uncommon', 'rare', 'epic', 'legendary'].includes(d.rarity) ? d.rarity : 'common', desc: str(d.desc, 200) };
+        const an = anims(d.anims, 'item'); world.items[id] = { id, anims: an, skill: world.skills[d.skill] ? d.skill : '', place: d.place && (objDef(d.place) || (String(d.place).startsWith('tile:') && (BT[d.place.slice(5)] || world.tileDefs[d.place.slice(5)]))) ? d.place : '', yield: world.items[d.yield] ? d.yield : '', hits: num(d.hits, 3, 1, 99), name: str(d.name, 24) || '새 아이템', img: img(d.img) || firstFrame(an, 'icon') || 'b:gem', type: ITEM_TYPES.includes(d.type) ? d.type : 'material', atk: num(d.atk, 0, -1e5, 1e6), def: num(d.def, 0, -1e5, 1e6), hp: num(d.hp, 0, -1e5, 1e6), spd: num(d.spd, 0, -5, 6), heal: num(d.heal, 0, 0, 1e6), effect: ['heal', 'buff_atk', 'buff_spd', 'home', 'exp', 'full'].includes(d.effect) ? d.effect : '', ranged: d.ranged ? 1 : 0, proj: ['arrow', 'fire', 'ice', 'bubble'].includes(d.proj) ? d.proj : 'fire', cd: num(d.cd, 0, 0, 3000), price: num(d.price, 10, 0, 1e7), rarity: ['common', 'uncommon', 'rare', 'epic', 'legendary'].includes(d.rarity) ? d.rarity : 'common', desc: str(d.desc, 200) };
         for (const x of sessions.values()) x.st = stats(x);
         sendDefs('items'); so.emit('created', { k: 'items', id }); break; }
       case 'npc': { const d = o.def || {}; const id = d.id && world.npcs[d.id] ? d.id : uid('np'); const q = d.quest && d.quest.mon ? { mon: str(d.quest.mon), count: num(d.quest.count, 5, 1, 9999), text: str(d.quest.text, 200), rItem: str(d.quest.rItem), rGold: num(d.quest.rGold, 0, 0, 1e7), rExp: num(d.quest.rExp, 0, 0, 1e7), repeat: d.quest.repeat ? 1 : 0 } : null;
@@ -641,16 +868,29 @@ io.on('connection', (so) => {
       case 'skinDef': { const d = o.def || {}; const id = d.id && world.skins[d.id] ? d.id : uid('sn'); const an = anims(d.anims, 'skin');
         world.skins[id] = { id, anims: an, name: str(d.name, 24) || '새 캐릭터', public: d.public ? 1 : 0, size: num(d.size, 1, 0.3, 6), noWeapon: d.noWeapon ? 1 : 0, faceLeft: d.faceLeft ? 1 : 0, icon: firstFrame(an, 'idle', 'walk', 'idle_down') };
         sendDefs('skins'); so.emit('created', { k: 'skins', id }); break; }
+      case 'recipe': { const d = o.def || {}; if (!world.items[d.out]) return; const id = d.id && world.recipes[d.id] ? d.id : uid('rc'); world.recipes[id] = { id, out: d.out, n: num(d.n, 1, 1, 99), st: ['', 'workbench', 'anvil', 'campfire'].includes(d.st) ? d.st : '', ins: (d.ins || []).slice(0, 8).map(x => ({ id: str(x.id), n: num(x.n, 1, 1, 999) })).filter(x => world.items[x.id]) }; sendDefs('recipes'); so.emit('created', { k: 'recipes', id }); break; }
+      case 'project': { const d = o.def || {}; const id = d.id && world.projects[d.id] ? d.id : uid('pj'); const old = world.projects[id]; const e = d.eff || {};
+        world.projects[id] = { id, name: str(d.name, 30) || '공동 프로젝트', desc: str(d.desc, 300), need: (d.need || []).slice(0, 8).map(x => ({ id: str(x.id), n: num(x.n, 10, 1, 1e6) })).filter(x => world.items[x.id]), have: old ? old.have : {}, contrib: old ? old.contrib : {}, done: old ? old.done : false, repeat: d.repeat ? 1 : 0,
+          eff: { type: ['buff', 'build', 'none'].includes(e.type) ? e.type : 'none', exp: num(e.exp, 1.5, 1, 10), drop: num(e.drop, 1, 1, 10), min: num(e.min, 60, 1, 10080), rect: e.rect ? { x: num(e.rect.x, 0) | 0, y: num(e.rect.y, 0) | 0, w: num(e.rect.w, 1, 1, 200) | 0, h: num(e.rect.h, 1, 1, 200) | 0 } : null, tile: e.tile && (BT[e.tile] || world.tileDefs[e.tile]) ? e.tile : '', obj: e.obj === '' ? '' : (e.obj && objDef(e.obj) ? e.obj : undefined) } };
+        sendDefs('projects'); so.emit('created', { k: 'projects', id }); break; }
+      case 'projectReset': { const pj = world.projects[o.id]; if (pj) { pj.done = false; pj.have = {}; pj.contrib = {}; sendDefs('projects'); } break; }
+      case 'projectFinish': { const pj = world.projects[o.id]; if (pj && !pj.done) { completeProject(pj); sendDefs('projects'); } break; }
+      case 'threat': world.state.threat = num(o.v, 20, 0, 100); io.emit('world', worldInfo()); break;
+      case 'invasion': if (o.start && !world.state.inv) startInvasion(); else if (o.stop && world.state.inv) endInvasion(!!o.win); break;
+      case 'eco': if (o.reset) world.eco = {}; else if (world.monDefs[o.mon]) world.eco[o.mon] = num(o.v, 1, 0, 1.5); io.emit('world', worldInfo()); break;
+      case 'chron': if (o.text) chron(str(o.ic, 4) || '📜', str(o.text, 200)); break;
+      case 'buff': world.state.buff = o.off ? null : { exp: num(o.exp, 1.5, 1, 10), drop: num(o.drop, 1, 1, 10), until: Date.now() + num(o.min, 60, 1, 10080) * 60000, why: str(o.why, 30) || '운영자의 축복' }; io.emit('world', worldInfo()); break;
+      case 'unclaim': { const c = world.claims[o.id]; if (c) { delete world.claims[o.id]; for (const [k, m] of Object.entries(world.meta)) if (m.claim === o.id) { world.deco[+k] = ''; delete world.meta[k]; io.emit('tiles', { d: [[+k, '']] }); io.emit('meta', { i: +k, m: null }); } sendDefs('claims'); } break; }
       case 'npcMove': { const n = world.npcs[o.id]; if (!n) return; n.x = num(o.x, n.x, 0, W - 1); n.y = num(o.y, n.y, 0, H - 1); sendDefs('npcs'); break; }
       case 'spawn': { const d = o.def || {}; if (!world.monDefs[d.mon]) return; const id = d.id && world.spawns[d.id] ? d.id : uid('sp'); world.spawns[id] = { id, mon: d.mon, x: num(d.x, 0, 0, W - 1), y: num(d.y, 0, 0, H - 1), r: num(d.r, 4, 0, 30), max: num(d.max, 3, 1, 50), respawn: num(d.respawn, 15, 1, 86400) }; for (const m of [...mons.values()]) if (m.sp === id) mons.delete(m.id); sendDefs('spawns'); break; }
       case 'summon': { const n = num(o.n, 1, 1, 30); for (let k = 0; k < n; k++) { const p = randFree(num(o.x, s.x), num(o.y, s.y), n > 1 ? 2 : 0.2) || { x: num(o.x, s.x), y: num(o.y, s.y) }; spawnMonster(str(o.mon), p.x, p.y, null); } break; }
-      case 'zone': { const d = o.def || {}; const id = d.id && world.zones[d.id] ? d.id : uid('zn'); world.zones[id] = { id, name: str(d.name, 24) || '이름 없는 땅', x: num(d.x, 0, 0, W), y: num(d.y, 0, 0, H), w: num(d.w, 5, 1, W), h: num(d.h, 5, 1, H), color: /^#[0-9a-f]{6}$/i.test(d.color) ? d.color : '#ffd45a', safe: d.safe ? 1 : 0, sub: str(d.sub, 60) }; sendDefs('zones'); break; }
+      case 'zone': { const d = o.def || {}; const id = d.id && world.zones[d.id] ? d.id : uid('zn'); world.zones[id] = { id, name: str(d.name, 24) || '이름 없는 땅', x: num(d.x, 0, 0, W), y: num(d.y, 0, 0, H), w: num(d.w, 5, 1, W), h: num(d.h, 5, 1, H), color: /^#[0-9a-f]{6}$/i.test(d.color) ? d.color : '#ffd45a', safe: d.safe ? 1 : 0, pvp: d.pvp ? 1 : 0, sub: str(d.sub, 60) }; sendDefs('zones'); break; }
       case 'settings': { const S = world.settings, d = o.s || {};
         if (d.weather && ['clear', 'rain', 'snow', 'storm', 'fog', 'sakura'].includes(d.weather)) S.weather = d.weather;
         if (d.time && ['cycle', 'day', 'night', 'dusk'].includes(d.time)) S.time = d.time;
         if (d.dayLen != null) S.dayLen = num(d.dayLen, 12, 1, 240);
         for (const k of ['expMul', 'dropMul', 'goldMul']) if (d[k] != null) S[k] = num(d[k], 1, 0, 100);
-        if (d.motd != null) S.motd = str(d.motd, 200); if (d.worldName != null) S.worldName = str(d.worldName, 40);
+        if (d.pvp && ['off', 'zone', 'on'].includes(d.pvp)) S.pvp = d.pvp; if (d.cropTime != null) S.cropTime = num(d.cropTime, 60, 5, 3600); if (d.motd != null) S.motd = str(d.motd, 200); if (d.worldName != null) S.worldName = str(d.worldName, 40);
         if (d.spawnX != null) { S.spawnX = num(d.spawnX, S.spawnX, 0, W - 1); S.spawnY = num(d.spawnY, S.spawnY, 0, H - 1); }
         sendDefs('settings'); break; }
       case 'announce': io.emit('announce', { text: str(o.text, 200), color: o.color }); break;
@@ -659,12 +899,12 @@ io.on('connection', (so) => {
       case 'tp': { s.x = num(o.x, s.x, 0, W - 0.5); s.y = num(o.y, s.y, 0, H - 0.5); so.emit('teleport', { x: s.x, y: s.y }); break; }
       case 'killAll': for (const m of [...mons.values()]) { mons.delete(m.id); fx({ t: 'die', x: m.x, y: m.y, size: 1 }); } break;
       case 'healAll': for (const x of sessions.values()) { x.p.hp = (x.st || stats(x)).mhp; pushMe(x); fx({ t: 'heal', x: x.x, y: x.y - 0.6, v: '♥' }); } break;
-      case 'regen': { generate(world, num(o.seed, Date.now() & 0xffff)); mons.clear(); io.emit('map', { W: world.W, H: world.H, ground: world.ground, deco: world.deco, meta: world.meta }); saveSoon(); break; }
+      case 'regen': { generate(world, num(o.seed, Date.now() & 0xffff)); mons.clear(); world.built = {}; world.crops = {}; world.regrow = []; world.claims = {}; world.ruins = []; sendDefs('claims'); io.emit('map', { W: world.W, H: world.H, ground: world.ground, deco: world.deco, meta: world.meta }); saveSoon(); break; }
       case 'resize': { const nW = num(o.W, world.W, 40, 400) | 0, nH = num(o.H, world.H, 40, 400) | 0; const g = new Array(nW * nH).fill(str(o.fill) && (BT[o.fill] || world.tileDefs[o.fill]) ? o.fill : 'water'), d = new Array(nW * nH).fill(''); const meta = {};
         for (let y = 0; y < Math.min(nH, world.H); y++) for (let x = 0; x < Math.min(nW, world.W); x++) { g[y * nW + x] = world.ground[y * world.W + x]; d[y * nW + x] = world.deco[y * world.W + x]; const m = world.meta[y * world.W + x]; if (m) meta[y * nW + x] = m; }
         world.W = nW; world.H = nH; world.ground = g; world.deco = d; world.meta = meta; mons.clear(); io.emit('map', { W: nW, H: nH, ground: g, deco: d, meta }); saveSoon(); break; }
       case 'export': so.emit('exportData', JSON.stringify(Object.assign({}, world, { players: undefined }))); break;
-      case 'import': { const w = JSON.parse(String(o.json || '{}')); if (!Array.isArray(w.ground) || !w.W) throw new Error('올바른 월드 파일이 아니에요'); const keepPlayers = world.players; world = Object.assign(defaultWorld(), w); world.players = Object.assign({}, w.players || {}, keepPlayers); for (const k of ['meta', 'tileDefs', 'objDefs', 'monDefs', 'items', 'npcs', 'spawns', 'zones', 'skills', 'skins']) world[k] = world[k] || {}; mons.clear(); saveNow(); io.emit('reload'); break; }
+      case 'import': { const w = JSON.parse(String(o.json || '{}')); if (!Array.isArray(w.ground) || !w.W) throw new Error('올바른 월드 파일이 아니에요'); const keepPlayers = world.players; world = Object.assign(defaultWorld(), w); world.players = Object.assign({}, w.players || {}, keepPlayers); for (const k of ['meta', 'tileDefs', 'objDefs', 'monDefs', 'items', 'npcs', 'spawns', 'zones', 'skills', 'skins', 'recipes', 'projects', 'claims', 'built', 'crops', 'market', 'eco', 'firsts']) world[k] = world[k] || {}; for (const k of ['regrow', 'chron', 'ruins']) world[k] = world[k] || []; world.state = world.state || { threat: 20 }; world.state.inv = null; mons.clear(); saveNow(); io.emit('reload'); break; }
       case 'kick': { const t = [...sessions.values()].find(x => x.p.name === o.name); if (t) { const ts = io.sockets.sockets.get(t.sid); if (ts) { ts.emit('announce', { text: '운영자에 의해 연결이 끊겼습니다' }); ts.disconnect(); } } break; }
       case 'save': saveNow(); so.emit('toast', { msg: '💾 저장 완료' }); break;
     }
