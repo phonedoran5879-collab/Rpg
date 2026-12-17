@@ -35,15 +35,30 @@ render.yaml        Render 배포 설정
    - Start Command: `npm start`
 3. **Environment** 탭에서 환경변수 추가
    - `ADMIN_PASSWORD` = 운영자 비밀번호
-   - (선택) `DATA_DIR` = 영구 디스크 경로 (예: `/var/data`)
+   - `MONGODB_URI` 또는 `DATABASE_URL` = 월드 저장용 DB (아래 "DB 연결하기" 참고, 강력 추천)
+   - (선택) `DATA_DIR` = 유료 플랜 영구 디스크 경로 (예: `/var/data`)
 4. 배포가 끝나면 주소로 접속 → 🛠️ 버튼 → 비밀번호 입력.
 
 > ⚠️ 비밀번호는 코드에 쓰지 말고 꼭 환경변수로만 넣으세요. 저장소가 공개되면 코드에 있는 비밀번호는 누구나 볼 수 있어요.
 
-### 저장에 대해 (중요)
-월드는 `data/world.json`에 자동 저장돼요(3초 뒤 + 30초마다). 하지만 Render 무료 플랜은 서버가 다시 시작되면 이 파일이 사라질 수 있어요.
-- **무료로 쓸 때**: 운영자 패널 → 💾 시트·백업 → "월드 백업 받기"로 백업하고, 재시작 후 "백업 불러오기".
-- **확실히 유지하려면**: Render 유료 인스턴스에 Persistent Disk를 붙이고 `DATA_DIR`을 그 경로로 지정.
+### 저장에 대해 (중요) — DB 연결하기
+Render 무료 플랜은 15분 동안 접속이 없으면 잠들고, 그때·재배포·재시작 때 서버 파일이 지워져요. 그래서 월드를 **데이터베이스**에 저장하도록 되어 있어요. 아래 둘 중 하나만 환경변수로 넣으면 돼요. (둘 다 없으면 파일에만 저장)
+
+**A. MongoDB Atlas (외부 무료 DB)**
+1. mongodb.com/atlas 가입 → 무료 클러스터 생성
+2. Database Access에서 DB 사용자(아이디/비번) 만들기
+3. Network Access에서 `0.0.0.0/0` 허용 (Render 서버 IP가 고정이 아니라서)
+4. Connect → Drivers → 연결 문자열(`mongodb+srv://...`) 복사, `<password>` 자리에 비번 넣기
+5. Render 서비스 → Environment에 `MONGODB_URI` = 그 문자열 저장
+
+**B. Render Postgres**
+1. Render 대시보드 → New → Postgres 생성 (게임 서버와 같은 지역 추천)
+2. 만든 DB 페이지의 **Internal Database URL** 복사
+3. 게임 서비스 → Environment에 `DATABASE_URL` = 그 주소 저장
+
+저장 방식: 변경 3초 뒤 + 20초마다 + 서버가 꺼지기 직전에 DB에 저장해요. 서버를 켤 때 DB에 저장된 월드를 불러와요. (DB가 비어 있으면 지금 월드를 처음으로 저장)
+상태 확인: 운영자 패널 → 💾 시트·백업 탭 맨 위 "저장소 상태", 또는 Render 로그의 `(저장소: postgres)` / `(저장소: mongo)`.
+그래도 큰 작업 뒤에는 "월드 백업 받기"로 파일 백업을 한 번씩 받아 두면 더 안전해요.
 
 ## 로컬 실행
 ```

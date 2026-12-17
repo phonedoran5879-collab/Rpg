@@ -480,6 +480,7 @@
     f.querySelector('.cs').onchange = slice;
     f.appendChild(btn('✨ 전부 만들기', () => { if (!cells.length) return G.toast('시트 이미지를 먼저 올려 주세요'); const pre = f.querySelector('.pre').value || '시트'; S.emit('adm', { op: 'bulkDefs', k: f.querySelector('.k').value, defs: cells.map((c, i) => ({ n: `${pre} ${i + 1}`, img: c.toDataURL('image/png'), solid: f.querySelector('.solid').checked })) }); G.toast(`${cells.length}개 만드는 중…`); }));
     b.appendChild(f);
+    b.appendChild(h('<h4>🗄️ 저장소 상태</h4>')); const sti = h('<div class="small" id="stoInfo">확인 중…</div>'); b.appendChild(sti); S.emit('adm', { op: 'storage' });
     b.appendChild(h('<h4>💾 월드 백업</h4>'));
     b.appendChild(h('<div class="small">Render 무료 플랜은 서버가 재시작되면 저장 파일이 지워질 수 있어요. 큰 작업 후엔 꼭 백업 파일을 받아 두세요! (영구 디스크를 붙였다면 걱정 없음)</div>'));
     const br = h('<div class="row"></div>');
@@ -488,6 +489,8 @@
     br.appendChild(imp); br.appendChild(btn('⬆️ 백업 불러오기', () => imp.click(), 'danger'));
     b.appendChild(br);
   }
+  S.on('storageInfo', i => { const el = document.querySelector('#stoInfo'); if (!el) return; const nm = { mongo: 'MongoDB', postgres: 'PostgreSQL', file: '로컬 파일' }[i.mode];
+    el.innerHTML = i.mode === 'file' ? `⚠️ <b>${nm}</b>에만 저장 중 — Render 무료 플랜에선 재시작·잠들기 때 사라져요. <br>Render 환경변수에 MONGODB_URI 또는 DATABASE_URL을 넣으면 DB에 영구 저장돼요.` : i.ok ? `✅ <b>${nm}</b>에 영구 저장 중 · 마지막 저장 ${i.last ? new Date(i.last).toLocaleTimeString() : '-'}` : `❌ <b>${nm}</b> 오류: ${G.esc(i.err || '연결 안 됨')} (지금은 파일에만 저장 중)`; });
   S.on('exportData', json => { const url = URL.createObjectURL(new Blob([json], { type: 'application/json' })); const d = new Date(); dl(`world_backup_${d.getFullYear()}${String(d.getMonth() + 1).padStart(2, '0')}${String(d.getDate()).padStart(2, '0')}_${d.getHours()}${d.getMinutes()}.json`, url); G.toast('💾 백업 파일을 받았어요'); });
 
   // ---------- 맵 위 도구 동작 ----------

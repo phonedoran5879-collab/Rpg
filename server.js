@@ -272,23 +272,57 @@ function defaultWorld(seed = 1234) {
 }
 
 // ---------------- 저장 / 불러오기 ----------------
+// 저장소 우선순위: MONGODB_URI(MongoDB Atlas 등) → DATABASE_URL(Render Postgres 등) → 로컬 파일
+// Render 무료 플랜은 파일이 재시작/잠들기 때 사라지므로 DB 사용을 권장해요.
+const MONGODB_URI = process.env.MONGODB_URI || '';
+const DATABASE_URL = process.env.DATABASE_URL || '';
+const STORE = MONGODB_URI ? 'mongo' : DATABASE_URL ? 'postgres' : 'file';
+const CHUNK = 4 * 1024 * 1024; // MongoDB 문서 크기 제한(16MB) 때문에 4MB씩 나눠 저장
+let db = null;
+async function dbConnect() {
+  if (STORE === 'mongo') { const { MongoClient } = require('mongodb'); const cl = new MongoClient(MONGODB_URI); await cl.connect(); db = cl.db(process.env.MONGODB_DB || 'pixelcraft').collection('world'); }
+  else if (STORE === 'postgres') { const { Pool } = require('pg'); const ssl = /localhost|127\.0\.0\.1/.test(DATABASE_URL) ? false : { rejectUnauthorized: false }; db = new Pool({ connectionString: DATABASE_URL, ssl, max: 3 }); await db.query('CREATE TABLE IF NOT EXISTS pcw_world (id TEXT PRIMARY KEY, data TEXT NOT NULL, saved_at TIMESTAMPTZ DEFAULT now())'); }
+}
+async function dbLoad() {
+  if (STORE === 'mongo') { const meta = await db.findOne({ _id: 'meta' }); if (!meta) return null; const parts = await db.find({ _id: { $regex: '^chunk_' + meta.gen + '_' } }).toArray(); parts.sort((a, b) => a.i - b.i); if (parts.length !== meta.n) throw new Error('DB 조각 수가 맞지 않아요'); return parts.map(p => p.data).join(''); }
+  if (STORE === 'postgres') { const r = await db.query("SELECT data FROM pcw_world WHERE id = 'world'"); return r.rows[0] ? r.rows[0].data : null; }
+  return null;
+}
+async function dbSave(json) {
+  if (STORE === 'mongo') { const gen = Date.now().toString(36); const n = Math.max(1, Math.ceil(json.length / CHUNK)); const docs = []; for (let i = 0; i < n; i++) docs.push({ _id: `chunk_${gen}_${i}`, i, data: json.slice(i * CHUNK, (i + 1) * CHUNK) });
+    await db.insertMany(docs); const old = await db.findOne({ _id: 'meta' }); await db.updateOne({ _id: 'meta' }, { $set: { gen, n, t: new Date() } }, { upsert: true }); // 새 조각을 다 쓴 뒤 교체 → 저장 중 꺼져도 이전 저장본이 안전
+    if (old) await db.deleteMany({ _id: { $regex: '^chunk_' + old.gen + '_' } }); }
+  else if (STORE === 'postgres') await db.query("INSERT INTO pcw_world (id, data, saved_at) VALUES ('world', $1, now()) ON CONFLICT (id) DO UPDATE SET data = EXCLUDED.data, saved_at = now()", [json]);
+}
+function normalizeWorld(w) {
+  for (const k of ['meta', 'tileDefs', 'objDefs', 'monDefs', 'items', 'npcs', 'spawns', 'zones', 'players', 'skills', 'skins', 'recipes', 'projects', 'claims', 'built', 'crops', 'market', 'eco', 'firsts', 'objOver', 'tileOver']) w[k] = w[k] || {};
+  for (const k of ['regrow', 'chron', 'ruins']) w[k] = w[k] || [];
+  w.state = w.state || { threat: 20, inv: null, buff: null, looted: 0 }; w.state.inv = null;
+  if ((w.ver || 1) < 2) seedSkills(w);
+  if ((w.ver || 1) < 3) seedMMO(w);
+  return w;
+}
 let world;
-try { world = JSON.parse(fs.readFileSync(WORLD_FILE, 'utf8')); console.log('월드 불러옴:', WORLD_FILE); }
+try { world = JSON.parse(fs.readFileSync(WORLD_FILE, 'utf8')); console.log('월드 불러옴(파일):', WORLD_FILE); }
 catch { world = defaultWorld(); console.log('새 월드 생성'); }
-for (const k of ['meta', 'tileDefs', 'objDefs', 'monDefs', 'items', 'npcs', 'spawns', 'zones', 'players', 'skills', 'skins', 'recipes', 'projects', 'claims', 'built', 'crops', 'market', 'eco', 'firsts', 'objOver', 'tileOver']) world[k] = world[k] || {};
-for (const k of ['regrow', 'chron', 'ruins']) world[k] = world[k] || [];
-world.state = world.state || { threat: 20, inv: null, buff: null, looted: 0 }; world.state.inv = null;
-if ((world.ver || 1) < 2) seedSkills(world);
-if ((world.ver || 1) < 3) seedMMO(world);
-let dirty = true, saveTimer = null;
+normalizeWorld(world);
+let dirty = true, saveTimer = null, dbBusy = false, dbPending = false, lastDbSave = 0, dbReady = STORE === 'file', dbError = '';
+function serialize() { for (const s of sessions.values()) { s.p.x = s.x; s.p.y = s.y; } return JSON.stringify(world); }
+async function dbFlush(json) {
+  if (STORE === 'file' || !db || !dbReady) return; if (dbBusy) { dbPending = true; return; }
+  dbBusy = true; try { await dbSave(json || serialize()); lastDbSave = Date.now(); dbError = ''; } catch (e) { dbError = e.message; console.error('DB 저장 실패:', e.message); } finally { dbBusy = false; }
+  if (dbPending) { dbPending = false; dbFlush(); }
+}
 function saveNow() {
-  try { for (const s of sessions.values()) { s.p.x = s.x; s.p.y = s.y; } const tmp = WORLD_FILE + '.tmp'; fs.writeFileSync(tmp, JSON.stringify(world)); fs.renameSync(tmp, WORLD_FILE); dirty = false; }
-  catch (e) { console.error('저장 실패', e.message); }
+  let json; try { json = serialize(); const tmp = WORLD_FILE + '.tmp'; fs.writeFileSync(tmp, json); fs.renameSync(tmp, WORLD_FILE); dirty = false; } catch (e) { console.error('파일 저장 실패', e.message); }
+  if (json) dbFlush(json);
 }
 function saveSoon() { dirty = true; if (saveTimer) return; saveTimer = setTimeout(() => { saveTimer = null; saveNow(); }, 3000); }
-setInterval(() => { if (dirty || sessions.size) saveNow(); }, 30000);
-process.on('SIGTERM', () => { saveNow(); process.exit(0); });
-process.on('SIGINT', () => { saveNow(); process.exit(0); });
+setInterval(() => { if (dirty || sessions.size) saveNow(); }, 20000);
+let quitting = false;
+async function shutdown() { if (quitting) return; quitting = true; console.log('종료 전 저장 중…'); try { const json = serialize(); fs.writeFileSync(WORLD_FILE, json); if (STORE !== 'file' && db && dbReady) { while (dbBusy) await new Promise(r => setTimeout(r, 100)); await Promise.race([dbSave(json), new Promise(r => setTimeout(r, 20000))]); } } catch (e) { console.error(e.message); } process.exit(0); }
+process.on('SIGTERM', shutdown); process.on('SIGINT', shutdown);
+function storageInfo() { return { mode: STORE, ok: dbReady && !dbError, err: dbError, last: lastDbSave }; }
 
 // ---------------- 공용 판정 ----------------
 const tileDef = id => BT[id] ? (world.tileOver[id] ? Object.assign({}, BT[id], world.tileOver[id]) : BT[id]) : (world.tileDefs[id] || BT.grass);
@@ -958,9 +992,10 @@ io.on('connection', (so) => {
         for (let y = 0; y < Math.min(nH, world.H); y++) for (let x = 0; x < Math.min(nW, world.W); x++) { g[y * nW + x] = world.ground[y * world.W + x]; d[y * nW + x] = world.deco[y * world.W + x]; const m = world.meta[y * world.W + x]; if (m) meta[y * nW + x] = m; }
         world.W = nW; world.H = nH; world.ground = g; world.deco = d; world.meta = meta; mons.clear(); io.emit('map', { W: nW, H: nH, ground: g, deco: d, meta }); saveSoon(); break; }
       case 'export': so.emit('exportData', JSON.stringify(Object.assign({}, world, { players: undefined }))); break;
-      case 'import': { const w = JSON.parse(String(o.json || '{}')); if (!Array.isArray(w.ground) || !w.W) throw new Error('올바른 월드 파일이 아니에요'); const keepPlayers = world.players; world = Object.assign(defaultWorld(), w); world.players = Object.assign({}, w.players || {}, keepPlayers); for (const k of ['meta', 'tileDefs', 'objDefs', 'monDefs', 'items', 'npcs', 'spawns', 'zones', 'skills', 'skins', 'recipes', 'projects', 'claims', 'built', 'crops', 'market', 'eco', 'firsts', 'objOver', 'tileOver']) world[k] = world[k] || {}; for (const k of ['regrow', 'chron', 'ruins']) world[k] = world[k] || []; world.state = world.state || { threat: 20 }; world.state.inv = null; mons.clear(); saveNow(); io.emit('reload'); break; }
+      case 'import': { const w = JSON.parse(String(o.json || '{}')); if (!Array.isArray(w.ground) || !w.W) throw new Error('올바른 월드 파일이 아니에요'); const keepPlayers = world.players; world = Object.assign(defaultWorld(), w); world.players = Object.assign({}, w.players || {}, keepPlayers); for (const k of ['meta', 'tileDefs', 'objDefs', 'monDefs', 'items', 'npcs', 'spawns', 'zones', 'skills', 'skins', 'recipes', 'projects', 'claims', 'built', 'crops', 'market', 'eco', 'firsts', 'objOver', 'tileOver']) world[k] = world[k] || {}; for (const k of ['regrow', 'chron', 'ruins']) world[k] = world[k] || []; world.state = world.state || { threat: 20 }; world.state.inv = null; mons.clear(); normalizeWorld(world); saveNow(); io.emit('reload'); break; }
       case 'kick': { const t = [...sessions.values()].find(x => x.p.name === o.name); if (t) { const ts = io.sockets.sockets.get(t.sid); if (ts) { ts.emit('announce', { text: '운영자에 의해 연결이 끊겼습니다' }); ts.disconnect(); } } break; }
-      case 'save': saveNow(); so.emit('toast', { msg: '💾 저장 완료' }); break;
+      case 'save': saveNow(); so.emit('toast', { msg: STORE === 'file' ? '💾 파일에 저장 (DB 미설정)' : '💾 저장 요청 완료 (' + STORE + ')' }); break;
+      case 'storage': so.emit('storageInfo', storageInfo()); break;
     }
   }
 
@@ -971,7 +1006,18 @@ io.on('connection', (so) => {
   });
 });
 
-server.listen(PORT, () => {
-  console.log(`🌍 픽셀 크래프트 월드 서버: http://localhost:${PORT}`);
-  if (!ADMIN_PASSWORD) console.log('⚠️  ADMIN_PASSWORD 환경변수가 없어 운영자 모드가 꺼져 있어요.');
-});
+(async function boot() {
+  if (STORE !== 'file') {
+    try {
+      await dbConnect(); const json = await dbLoad();
+      if (json) { world = normalizeWorld(JSON.parse(json)); mons.clear(); console.log(`월드 불러옴(${STORE})`); }
+      else { console.log(`${STORE}에 저장된 월드가 없어 지금 월드를 처음 저장해요`); }
+      dbReady = true; await dbSave(serialize()); lastDbSave = Date.now();
+    } catch (e) { dbError = e.message; console.error(`⚠️ ${STORE} 연결 실패 — 파일 저장으로만 동작해요:`, e.message); }
+  }
+  server.listen(PORT, () => {
+    console.log(`🌍 픽셀 크래프트 월드 서버: http://localhost:${PORT}  (저장소: ${STORE}${dbError ? ' — 오류' : ''})`);
+    if (!ADMIN_PASSWORD) console.log('⚠️  ADMIN_PASSWORD 환경변수가 없어 운영자 모드가 꺼져 있어요.');
+    if (STORE === 'file') console.log('⚠️  DB가 설정되지 않아 파일에만 저장해요. Render 무료 플랜에선 재시작 시 사라질 수 있어요 (MONGODB_URI 또는 DATABASE_URL 설정 권장).');
+  });
+})();
