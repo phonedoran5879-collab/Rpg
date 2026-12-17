@@ -70,7 +70,7 @@ socket.on('welcome', w => {
   addLog({ sys: 1, text: '도움말은 ❓ 버튼! E로 NPC와 대화해 보세요.' });
   if (G.onWelcome) G.onWelcome(); renderWorldbar();
 });
-socket.on('me', m => { const lvUp = me && m.lv > me.lv; trackLoot(m); me = m; updateHUD(); if ($('#invWin').classList.contains('show')) renderInv(); if ($('#questWin').classList.contains('show')) renderQuests(); if ($('#skillWin').classList.contains('show')) renderSkills(); skKey = ''; if (shopNpc && shopMode === 'sell') renderShop(); if (G.onMe) G.onMe(); void lvUp; });
+socket.on('me', m => { const lvUp = me && m.lv > me.lv; trackLoot(m); me = m; updateHUD(); if ($('#invWin').classList.contains('show')) renderInv(); if ($('#questWin').classList.contains('show')) renderQuests(); if (dlgNpc && $('#dlgWin').classList.contains('show') && !shopNpc && dlgMode === 'main') showLine(true); if ($('#skillWin').classList.contains('show')) renderSkills(); skKey = ''; if (shopNpc && shopMode === 'sell') renderShop(); if (G.onMe) G.onMe(); void lvUp; });
 socket.on('state', s => {
   wt = s.wt; const seen = new Set();
   for (const a of s.P) { const [sid, name, x, y, dir, mv, hp, mhp, lv, lk, wep, adm, atkT, skin, castT, castSk, outlaw, karma] = a; seen.add(sid); if (sid === myId) { if (me) { if (hp < me.hp) myHurt = performance.now(); me.hp = hp; } continue; } let p = players.get(sid); if (!p) { p = { x, y }; players.set(sid, p); } if (p.hp != null && hp < p.hp) p.hurtAt = performance.now(); if (castT && castT !== p.castT) { p.castT = castT; p.castAt = performance.now(); p.castSk = castSk; } Object.assign(p, { sid, name, tx: x, ty: y, dir, mv, hp, mhp, lv, look: lk, wep, adm, skin, outlaw, karma }); if (atkT && atkT !== p.atkT) { p.atkT = atkT; p.swingAt = performance.now(); } }
@@ -276,13 +276,13 @@ function renderHotbar() {
 }
 const RAR = { common: '일반', uncommon: '고급', rare: '희귀', epic: '영웅', legendary: '전설' };
 const TYPE = { weapon: '무기', armor: '갑옷', helmet: '투구', boots: '신발', accessory: '장신구', consumable: '소모품', material: '재료' };
-const EFF = { heal: '체력 회복', buff_atk: '공격력 버프', buff_spd: '속도 버프', home: '마을 귀환', exp: '경험치 획득', full: '완전 회복' };
+const EFF = { heal: '체력 회복', buff_atk: '공격력 버프', buff_spd: '속도 버프', buff_def: '방어력 버프', home: '마을 귀환', exp: '경험치 획득', full: '완전 회복', teleport: '순간이동', summon: '몬스터 소환', box: '랜덤 상자', gold: '골드', skin: '외형 획득' };
 function itemTip(id) {
   const it = defs.items[id]; if (!it) return '알 수 없는 아이템';
   const L = [`<b class="c-${it.rarity}">${esc(it.name)}</b> <span class="small">${RAR[it.rarity] || ''} ${TYPE[it.type] || ''}</span>`];
   if (+it.atk) L.push(`⚔️ 공격 ${it.atk > 0 ? '+' : ''}${it.atk}`); if (+it.def) L.push(`🛡️ 방어 ${it.def > 0 ? '+' : ''}${it.def}`); if (+it.hp) L.push(`❤️ 최대체력 +${it.hp}`); if (+it.spd) L.push(`👟 속도 +${it.spd}`);
   if (+it.ranged) L.push('🏹 원거리 공격'); if (+it.cd) L.push(`⏱️ 공격 간격 ${it.cd}ms`);
-  if (it.type === 'consumable') L.push(`✨ ${EFF[it.effect || 'heal'] || ''}${+it.heal ? ' ' + it.heal : ''}`);
+  if (it.type === 'consumable') { L.push(`✨ ${EFF[it.effect || 'heal'] || ''}${+it.heal && it.effect !== 'teleport' ? ' ' + it.heal : ''}`); if (it.effect === 'box' && it.box) L.push('<span class="small">' + it.box.map(b => `${esc((defs.items[b.id] || {}).name || '?')} ${Math.round(b.chance * 100)}%`).join(' · ') + '</span>'); }
   if (it.desc) L.push(`<i style="color:#cbb8ff">${esc(it.desc)}</i>`); L.push(`<span class="small">가격 ${it.price}G · 판매 ${Math.floor(it.price / 2)}G</span>`);
   return L.join('<br>');
 }
@@ -313,37 +313,51 @@ function renderInv() {
 }
 
 // ---------------- 퀘스트 ----------------
+// ---------------- 퀘스트 ----------------
+function qObjText(o) { const it = defs.items[o.item], m = defs.monDefs[o.mon], n = defs.npcs[o.npc];
+  return { kill: `${m ? m.name : '?'} 처치`, item: `${it ? it.name : '?'} ${o.take ? '가져다주기' : '모으기'}`, talk: `${n ? n.name : '?'}와(과) 대화`, visit: o.label || `(${o.x}, ${o.y}) 근처 가 보기`, level: `레벨 ${o.lv} 달성` }[o.type] || '?'; }
+function qStatus(q) { const st = me.quests[q.id]; return q.objs.map((o, i) => { let cur = 0; if (o.type === 'item') cur = me.inv.filter(e => e.id === o.item).reduce((a, e) => a + e.n, 0); else if (o.type === 'level') cur = me.lv; else cur = (st && st.k && st.k[i]) || 0; const need = o.type === 'level' ? o.lv : o.type === 'talk' || o.type === 'visit' ? 1 : o.n; return { cur: Math.min(cur, need), need, ok: cur >= need }; }); }
+function qCanAccept(q) { const st = me.quests[q.id]; if (st && !st.done) return false; if (st && st.done && !q.repeat) return false; if (me.lv < (q.req.lv || 1)) return false; if (q.req.after && !(me.quests[q.req.after] && me.quests[q.req.after].done)) return false; return true; }
+function qLocked(q) { const st = me.quests[q.id]; if (st) return ''; if (q.req.after && !(me.quests[q.req.after] && me.quests[q.req.after].done)) return 'hidden'; if (me.lv < (q.req.lv || 1)) return `Lv.${q.req.lv} 필요`; return ''; }
+function qReward(q) { const R = q.rewards || {}; const r = (R.items || []).map(e => `${(defs.items[e.id] || {}).name || '?'}${e.n > 1 ? ' ×' + e.n : ''}`); if (+R.gold) r.push(R.gold + 'G'); if (+R.exp) r.push('EXP ' + R.exp); if (R.skill && defs.skills[R.skill]) r.push('스킬 ' + defs.skills[R.skill].name); if (R.skin && defs.skins[R.skin]) r.push('외형 ' + defs.skins[R.skin].name); if (+R.karma > 0) r.push('선행 +' + R.karma); return r.join(', ') || '감사의 마음'; }
+function qObjLines(q) { const ss = qStatus(q); return q.objs.map((o, i) => `${ss[i].ok ? '✅' : '▫️'} ${qObjText(o)}${ss[i].need > 1 ? ` (${ss[i].cur}/${ss[i].need})` : ''}`).join('\n'); }
+function npcMark(n) { let mark = ''; for (const q of n.quests || []) { const st = me.quests[q.id]; if (st && !st.done && qStatus(q).every(x => x.ok)) return '❓'; if (!mark && qCanAccept(q)) mark = '❗'; } return mark; }
+G.npcMark = npcMark;
 function renderQuests() {
   const el = $('#questList'); el.innerHTML = ''; let any = false;
-  for (const [nid, q] of Object.entries(me.quests || {})) { const n = defs.npcs[nid]; if (!n || !n.quest) continue; any = true; const Q = n.quest; const m = defs.monDefs[Q.mon];
-    el.insertAdjacentHTML('beforeend', `<div class="card"><div class="info"><b>${esc(n.name)}</b><div class="s">${esc(Q.text || '')}</div><div>${q.done ? '✅ 완료' : `${m ? esc(m.name) : '?'} ${q.n || 0} / ${Q.count}${(q.n || 0) >= Q.count ? ' — 보고하러 가자!' : ''}`}</div></div></div>`); }
-  if (!any) el.innerHTML = '<div class="small">진행 중인 퀘스트가 없어요. 머리 위에 ❗가 뜬 NPC를 찾아보세요.</div>';
+  for (const n of Object.values(defs.npcs)) for (const q of n.quests || []) { const st = me.quests[q.id]; if (!st || st.done) continue; any = true; const ok = qStatus(q).every(x => x.ok);
+    const c = document.createElement('div'); c.className = 'card'; c.innerHTML = `<div class="info"><b>${esc(q.title)}</b> <span class="small">— ${esc(n.name)}</span><div class="s" style="white-space:pre-line">${esc(qObjLines(q))}</div>${ok ? '<div style="color:#ffd45a">🏆 ' + esc(n.name) + '에게 보고하자!</div>' : ''}</div>`;
+    const ab = document.createElement('button'); ab.textContent = '포기'; ab.className = 'danger'; ab.onclick = () => { if (confirm('포기할까요? (진행도가 사라져요)')) socket.emit('quest', { q: q.id, act: 'abandon' }); }; c.appendChild(ab); el.appendChild(c); }
+  if (!any) el.insertAdjacentHTML('beforeend', '<div class="small">진행 중인 퀘스트가 없어요. 머리 위에 ❗가 뜬 NPC를 찾아보세요.</div>');
+  const doneL = []; for (const n of Object.values(defs.npcs)) for (const q of n.quests || []) { const st = me.quests[q.id]; if (st && st.done) doneL.push(`✅ ${esc(q.title)}${q.repeat ? ' 🔁' : ''} <span class="small">(${esc(n.name)}${st.times > 1 ? ' · ' + st.times + '회' : ''})</span>`); }
+  if (doneL.length) el.insertAdjacentHTML('beforeend', `<details style="margin-top:8px"><summary class="small" style="cursor:pointer">완료한 퀘스트 ${doneL.length}개</summary><div class="small" style="line-height:1.8">${doneL.join('<br>')}</div></details>`);
 }
 
 // ---------------- NPC 대화 / 상점 ----------------
-let dlgLine = 0, dlgNpc = null, shopMode = 'buy', typeT = null;
+let dlgLine = 0, dlgNpc = null, shopMode = 'buy', typeT = null, dlgMode = 'main';
 function openNpc(n) {
-  dlgNpc = n; dlgLine = 0; shopNpc = null; $('#shopList').innerHTML = ''; $('#dlgName').textContent = n.name;
+  dlgNpc = n; dlgLine = 0; shopNpc = null; $('#shopList').innerHTML = ''; $('#dlgName').textContent = n.name; socket.emit('talk', { npc: n.id });
   const pc = $('#dlgPic').getContext('2d'); pc.imageSmoothingEnabled = false; pc.clearRect(0, 0, 32, 32); const im = ART.src(n.img, 'npc', 0, 0); if (im) { const iw = im.width || im.naturalWidth, ih = im.height || im.naturalHeight; const s = Math.min(32 / iw, 32 / ih); pc.drawImage(im, (32 - iw * s) / 2, (32 - ih * s) / 2, iw * s, ih * s); }
   showLine(); openWin('dlgWin');
 }
-function typeText(t) { const el = $('#dlgText'); clearInterval(typeT); let i = 0; el.textContent = ''; typeT = setInterval(() => { i += 2; el.textContent = t.slice(0, i); if (i >= t.length) clearInterval(typeT); }, 25); }
-function showLine() {
-  const n = dlgNpc; const lines = n.lines && n.lines.length ? n.lines : ['…']; typeText(lines[dlgLine % lines.length]);
-  const b = $('#dlgBtns'); b.innerHTML = '';
-  const btn = (t, f) => { const x = document.createElement('button'); x.textContent = t; x.onclick = f; b.appendChild(x); };
+function typeText(t) { const el = $('#dlgText'); clearInterval(typeT); let i = 0; el.textContent = ''; typeT = setInterval(() => { i += 2; el.textContent = t.slice(0, i); if (i >= t.length) clearInterval(typeT); }, 18); }
+function showLine(keepText) {
+  const n = dlgNpc; const lines = n.lines && n.lines.length ? n.lines : ['…']; if (!keepText) typeText(lines[dlgLine % lines.length]); dlgMode = 'main';
+  const b = $('#dlgBtns'); b.innerHTML = ''; $('#shopList').innerHTML = shopNpc ? $('#shopList').innerHTML : '';
+  const btn = (t, f, cls) => { const x = document.createElement('button'); x.textContent = t; x.onclick = f; if (cls) x.className = cls; b.appendChild(x); return x; };
   if (lines.length > 1) btn('💬 다음 대화', () => { dlgLine++; showLine(); });
   if (n.shop && n.shop.length) { btn('🛒 구매', () => { shopNpc = n; shopMode = 'buy'; renderShop(); }); btn('💰 판매', () => { shopNpc = n; shopMode = 'sell'; renderShop(); }); }
-  if (n.quest) { const q = me.quests[n.id]; const Q = n.quest; const m = defs.monDefs[Q.mon];
-    if (!q) btn('📜 퀘스트 받기', () => { typeText(`${Q.text || '부탁이 있네.'}\n\n목표: ${m ? m.name : '?'} ${Q.count}마리\n보상: ${rewardText(Q)}`); b.querySelectorAll('button').forEach(x => { if (x.textContent.includes('퀘스트')) { x.textContent = '✅ 수락하기'; x.onclick = () => { socket.emit('quest', { npc: n.id }); setTimeout(() => openNpc(n), 200); }; } }); });
-    else if (q.done) btn('📜 (완료한 퀘스트)', () => typeText('정말 고마웠네!'));
-    else if ((q.n || 0) >= Q.count) btn('🏆 보상 받기', () => { socket.emit('quest', { npc: n.id }); typeText('훌륭하군! 약속한 보상일세.'); setTimeout(() => showLineBtns(), 300); });
-    else btn(`📜 진행 중 (${q.n || 0}/${Q.count})`, () => typeText(`${m ? m.name : '?'}을(를) ${Q.count - (q.n || 0)}마리 더 부탁하네.`));
+  for (const q of n.quests || []) {
+    const st = me.quests[q.id]; const lock = qLocked(q);
+    if (st && !st.done) { const ok = qStatus(q).every(x => x.ok);
+      if (ok) btn(`🏆 ${q.title} 완료하기`, () => { socket.emit('quest', { q: q.id, act: 'complete' }); typeText((q.doneText || '고마워!') + `\n\n보상: ${qReward(q)}`); setTimeout(() => showLine(true), 300); }, 'on');
+      else btn(`📜 ${q.title} (진행 중)`, () => typeText(`${q.prog || q.text || ''}\n\n${qObjLines(q)}`)); }
+    else if (qCanAccept(q)) btn(`❗ ${q.title}${st && st.done ? ' (반복)' : ''}`, () => { typeText(`${q.text || '부탁이 있어.'}\n\n[목표]\n${qObjLines(q)}\n\n[보상] ${qReward(q)}`); b.innerHTML = ''; dlgMode = 'prompt'; btn('✅ 수락하기', () => { socket.emit('quest', { q: q.id, act: 'accept' }); setTimeout(() => showLine(true), 250); }, 'on'); btn('↩️ 돌아가기', () => showLine()); });
+    else if (lock && lock !== 'hidden') btn(`🔒 ${q.title} (${lock})`, () => typeText(`아직 이르네. (${lock})`));
   }
   btn('👋 닫기', () => { $('#dlgWin').classList.remove('show'); shopNpc = null; });
 }
-function showLineBtns() { if (dlgNpc) { const l = dlgLine; showLine(); dlgLine = l; } }
-function rewardText(Q) { const r = []; if (Q.rItem && defs.items[Q.rItem]) r.push(defs.items[Q.rItem].name); if (+Q.rGold) r.push(Q.rGold + 'G'); if (+Q.rExp) r.push('EXP ' + Q.rExp); return r.join(', ') || '감사의 마음'; }
+function showLineBtns() { if (dlgNpc) showLine(true); }
 function priceBuy(it) { const s0 = (defs.market || {})[it.id] || 0; return Math.max(1, Math.round((+it.price || 0) * clamp(1 - s0 * 0.015, 0.5, 2.5) * (defs.looted ? 1.5 : 1))); }
 function priceSell(it) { const s0 = (defs.market || {})[it.id] || 0; return Math.max(0, Math.floor((+it.price || 0) / 2 * clamp(1 - s0 * 0.02, 0.2, 1.5))); }
 const trend = (v, base) => v > base * 1.05 ? ' <span style="color:#ff7a7a">▲</span>' : v < base * 0.95 ? ' <span style="color:#7ae0ff">▼</span>' : '';
@@ -458,6 +472,20 @@ function render(now) {
           if (m) ctx.drawImage(ART.edge(X, m, f4, id === 'water' || id === 'deep'), sx, sy, TS, TS); } } }
     if (id === 'lava' && (tx + ty) % 2 === 0) lights.push([tx + 0.5, ty + 0.5, 1.6, '#ff7a2a']);
   }
+  // 건물 입체감: 지붕 용마루·처마, 벽 위 그림자, 건물이 땅에 드리우는 그림자
+  { const BLD = { roof: 1, brick: 2, wall: 2 }; const gid = (x, y) => (x < 0 || y < 0 || x >= MAP.W || y >= MAP.H) ? '' : MAP.ground[y * MAP.W + x]; const e = Math.max(1, Math.round(TS / 32));
+    for (let ty = Math.max(0, y0); ty <= Math.min(MAP.H - 1, y1); ty++) for (let tx = Math.max(0, x0); tx <= Math.min(MAP.W - 1, x1); tx++) {
+      const id = MAP.ground[ty * MAP.W + tx], t = BLD[id], sx = ox + tx * TS, sy = oy + ty * TS;
+      if (id === 'roof') { if (gid(tx, ty - 1) !== 'roof') { ctx.fillStyle = 'rgba(255,235,205,0.38)'; ctx.fillRect(sx, sy, TS, e * 2); ctx.fillStyle = 'rgba(255,235,205,0.15)'; ctx.fillRect(sx, sy + e * 2, TS, e * 2); }
+        if (gid(tx, ty + 1) !== 'roof') { ctx.fillStyle = 'rgba(45,10,12,0.55)'; ctx.fillRect(sx, sy + TS - e * 3, TS, e * 3); ctx.fillStyle = 'rgba(255,200,170,0.25)'; ctx.fillRect(sx, sy + TS - e * 4, TS, e); }
+        if (gid(tx - 1, ty) !== 'roof') { ctx.fillStyle = 'rgba(255,225,195,0.25)'; ctx.fillRect(sx, sy, e * 2, TS); }
+        if (gid(tx + 1, ty) !== 'roof') { ctx.fillStyle = 'rgba(30,8,30,0.38)'; ctx.fillRect(sx + TS - e * 3, sy, e * 3, TS); } }
+      if (t === 2) { if (gid(tx, ty - 1) === 'roof') { const g = ctx.createLinearGradient(0, sy, 0, sy + TS * 0.45); g.addColorStop(0, 'rgba(20,8,30,0.6)'); g.addColorStop(1, 'rgba(20,8,30,0)'); ctx.fillStyle = g; ctx.fillRect(sx, sy, TS, TS * 0.45); }
+        if (!BLD[gid(tx + 1, ty)]) { ctx.fillStyle = 'rgba(25,8,30,0.28)'; ctx.fillRect(sx + TS - e * 3, sy, e * 3, TS); } }
+      if (!t) { if (BLD[gid(tx - 1, ty)]) { const g = ctx.createLinearGradient(sx, 0, sx + TS * 0.55, 0); g.addColorStop(0, 'rgba(20,10,40,0.38)'); g.addColorStop(1, 'rgba(20,10,40,0)'); ctx.fillStyle = g; ctx.fillRect(sx, sy, TS * 0.55, TS); }
+        if (BLD[gid(tx, ty - 1)] === 2 || (BLD[gid(tx, ty - 1)] === 1)) { const g = ctx.createLinearGradient(0, sy, 0, sy + TS * 0.4); g.addColorStop(0, 'rgba(20,10,40,0.42)'); g.addColorStop(1, 'rgba(20,10,40,0)'); ctx.fillStyle = g; ctx.fillRect(sx, sy, TS, TS * 0.4); }
+        if (BLD[gid(tx - 1, ty - 1)] && !BLD[gid(tx - 1, ty)] && !BLD[gid(tx, ty - 1)]) { const g = ctx.createRadialGradient(sx, sy, 0, sx, sy, TS * 0.5); g.addColorStop(0, 'rgba(20,10,40,0.35)'); g.addColorStop(1, 'rgba(20,10,40,0)'); ctx.fillStyle = g; ctx.fillRect(sx, sy, TS * 0.5, TS * 0.5); } }
+    } }
   // 넓은 범위 색 얼룩 (반복 느낌 제거)
   if (tintCv) { ctx.save(); ctx.globalCompositeOperation = 'soft-light'; ctx.globalAlpha = 0.55; ctx.imageSmoothingEnabled = true; ctx.drawImage(tintCv, ox, oy, MAP.W * TS, MAP.H * TS); ctx.restore(); ctx.imageSmoothingEnabled = false; }
   // 오브젝트 그림자
@@ -490,7 +518,7 @@ function render(now) {
     else { const r = TS * 0.16; ctx.fillStyle = col + '66'; ctx.beginPath(); ctx.arc(sx, sy, r * 1.8, 0, 7); ctx.fill(); ctx.fillStyle = col; ctx.beginPath(); ctx.arc(sx, sy, r, 0, 7); ctx.fill(); ctx.fillStyle = '#fff'; ctx.beginPath(); ctx.arc(sx, sy, r * 0.45, 0, 7); ctx.fill(); if (k === 'fire') { lights.push([x, y, 2, '#ff8a2a']); if (Math.random() < 0.5) parts.push({ x, y, vx: (Math.random() - 0.5), vy: -1, life: 0.3, col: '#ffb23a', sz: 1 }); } }
   }
   // 스킬 범위 & 애니 이펙트
-  for (let i = rings.length - 1; i >= 0; i--) { const r = rings[i]; const k = (now - r.t0) / r.dur; if (k >= 1) { rings.splice(i, 1); continue; } const [sx, sy] = W2S(r.x, r.y);
+  for (let i = rings.length - 1; i >= 0; i--) { const r = rings[i]; const k = Math.max(0, (now - r.t0) / r.dur); if (k >= 1) { rings.splice(i, 1); continue; } const [sx, sy] = W2S(r.x, r.y);
     if (r.warn) { ctx.fillStyle = `rgba(255,40,40,${0.15 + 0.2 * Math.abs(Math.sin(now / 80))})`; ctx.beginPath(); ctx.ellipse(sx, sy, r.r * TS, r.r * TS * 0.75, 0, 0, 7); ctx.fill(); ctx.strokeStyle = '#ff5a5a'; ctx.lineWidth = 2 * D; ctx.stroke(); ctx.fillStyle = 'rgba(255,60,60,0.35)'; ctx.beginPath(); ctx.ellipse(sx, sy, r.r * TS * k, r.r * TS * 0.75 * k, 0, 0, 7); ctx.fill(); }
     else { ctx.strokeStyle = r.col; ctx.globalAlpha = 1 - k; ctx.lineWidth = 4 * D * (1 - k) + D; ctx.beginPath(); ctx.ellipse(sx, sy, r.r * TS * (0.3 + k * 0.7), r.r * TS * 0.75 * (0.3 + k * 0.7), 0, 0, 7); ctx.stroke(); ctx.globalAlpha = 1; } }
   for (let i = ghosts.length - 1; i >= 0; i--) { const g = ghosts[i]; const t = now - g.t0; if (t > animDur(g.a) || t > 6000) { ghosts.splice(i, 1); continue; } const im = animSrc(g.a, t, false); if (!im) continue;
@@ -516,6 +544,7 @@ function render(now) {
     ctx.globalCompositeOperation = 'source-over';
     if (dk > 0.08 && dk < 0.65 && defs.settings.time !== 'night') { ctx.fillStyle = `rgba(255,120,50,${0.12 * Math.sin(dk / 0.74 * Math.PI)})`; ctx.fillRect(0, 0, W, H); }
   }
+  if (dk < 0.2) { ctx.save(); ctx.globalCompositeOperation = 'soft-light'; ctx.fillStyle = `rgba(255,214,160,${0.16 * (1 - dk * 5)})`; ctx.fillRect(0, 0, W, H); ctx.restore(); }
   drawAmbient(now, dt_, dk);
   drawWeather(now, dt_);
   const vg = ctx.createRadialGradient(W / 2, H / 2, Math.min(W, H) * 0.45, W / 2, H / 2, Math.max(W, H) * 0.75); vg.addColorStop(0, 'rgba(10,5,25,0)'); vg.addColorStop(1, `rgba(10,5,25,${0.35 + dk * 0.3})`); ctx.fillStyle = vg; ctx.fillRect(0, 0, W, H);
@@ -548,7 +577,7 @@ function drawPlayer(p, now, mine) {
     else { const fl = p.dir === 1; ctx.scale(fl ? -1 : 1, 1); ctx.drawImage(wim, TS * 0.12, -TS * 0.55, TS * 0.5, TS * 0.5); }
     ctx.restore(); };
   if (p.dir === 3) drawW();
-  const iw = im.width || im.naturalWidth || 16, ih = im.height || im.naturalHeight || 16; const r = drawSprite(im, p.x, p.y + 0.45, TS * (skin ? (+skin.size || 1) * Math.min(1, iw / ih) * 1.15 : 1), { alpha: p.god ? 0.75 : 1, flip });
+  const iw = im.width || im.naturalWidth || 16, ih = im.height || im.naturalHeight || 16; const breath = p.mv ? 0 : Math.sin(now / 520 + (p.x || 0)) * 0.025; const r = drawSprite(im, p.x, p.y + 0.45, TS * (skin ? (+skin.size || 1) * Math.min(1, iw / ih) * 1.15 : 1), { alpha: p.god ? 0.75 : 1, flip, sq: breath });
   if (p.dir !== 3) drawW();
   if (wsw && sw && now - sw.t < animDur(wsw) && !(mine && sw.ranged)) { const swi = animSrc(wsw, now - sw.t, false); if (swi) { const [sx, sy] = W2S(p.x + sw.ax * 0.7, p.y - 0.1 + sw.ay * 0.7); const w = TS * 1.6 * (wsw.sc || 1), h = w * (swi.height || swi.naturalHeight) / (swi.width || swi.naturalWidth); ctx.save(); ctx.translate(sx, sy); ctx.rotate(Math.atan2(sw.ay, sw.ax)); ctx.drawImage(swi, -w / 2, -h / 2, w, h); ctx.restore(); } }
   else if (swinging && !(mine && sw.ranged)) { const k = (now - sw.t) / 220; const [sx, sy] = W2S(p.x, p.y - 0.1); const base = Math.atan2(sw.ay, sw.ax); ctx.strokeStyle = `rgba(255,255,255,${0.8 * (1 - k)})`; ctx.lineWidth = TS * 0.12; ctx.beginPath(); ctx.arc(sx, sy, TS * 0.9, base - 0.9, base - 0.9 + 1.8 * Math.min(1, k * 1.6)); ctx.stroke(); }
@@ -557,10 +586,10 @@ function drawPlayer(p, now, mine) {
 }
 function drawNpc(n, now) {
   const bob = Math.floor(now / 600 + n.x) % 2; const NA = n.anims || {}; const talking = dlgNpc === n && $('#dlgWin').classList.contains('show'); const im = (talking && NA.talk) ? animSrc(NA.talk, now) : NA.idle ? animSrc(NA.idle, now + n.x * 97) : ART.src(n.img, 'npc', 0, 0); shadow(n.x + 0.5, n.y + 0.92, 0.32);
-  const r = drawSprite(im, n.x + 0.5, n.y + 0.95 - bob * 0.03, TS, { sq: n.img && n.img.startsWith('b:') ? 0 : bob * 0.03 });
+  const r = drawSprite(im, n.x + 0.5, n.y + 0.95, TS, { sq: Math.sin(now / 560 + n.x * 1.7) * 0.03 });
   if (!r) return;
   tags.push(() => { const [sx] = W2S(n.x + 0.5, 0); label(n.name, sx, r.sy - 4 * D, '#7ee7ff', 9);
-    let mark = ''; if (n.quest) { const q = me.quests[n.id]; if (!q) mark = '❗'; else if (!q.done && (q.n || 0) >= n.quest.count) mark = '❓'; } if (!mark && n.shop && n.shop.length) mark = '💰';
+    let mark = npcMark(n); if (!mark && n.shop && n.shop.length) mark = '💰';
     if (mark) { ctx.font = `${14 * D}px sans-serif`; ctx.textAlign = 'center'; ctx.fillText(mark, sx, r.sy - 16 * D - Math.abs(Math.sin(now / 300)) * 4 * D); } });
 }
 function drawMon(m, now) {
@@ -721,14 +750,14 @@ let chronTab = 'chron', chronData = null;
 function openChron() { openWin('chronWin'); socket.emit('getChron'); }
 function renderChron(d) {
   if (d) chronData = d; d = chronData; if (!d) return; const tabs = $('#chronTabs'); tabs.innerHTML = '';
-  for (const [k, n] of [['chron', '📜 연대기'], ['fame', '🏆 명예의 전당'], ['eco', '🌿 생태계'], ['world', '🌍 세계 상태']]) { const b = document.createElement('button'); b.textContent = n; if (k === chronTab) b.className = 'on'; b.onclick = () => { chronTab = k; renderChron(); }; tabs.appendChild(b); }
+  for (const [k, n] of [['chron', '📜 연대기'], ['fame', '🏆 명예의 전당'], ['eco', '📖 몬스터 도감'], ['world', '🌍 세계 상태']]) { const b = document.createElement('button'); b.textContent = n; if (k === chronTab) b.className = 'on'; b.onclick = () => { chronTab = k; renderChron(); }; tabs.appendChild(b); }
   const el = $('#chronBody'); const fmt = t => { const x = new Date(t); return `${x.getMonth() + 1}/${x.getDate()} ${String(x.getHours()).padStart(2, '0')}:${String(x.getMinutes()).padStart(2, '0')}`; };
   if (chronTab === 'chron') el.innerHTML = d.list.length ? d.list.slice().reverse().map(e => `<div class="ch"><span class="t">${fmt(e.t)}</span>${e.ic} ${esc(e.txt)}</div>`).join('') : '<div class="small">아직 아무 일도 일어나지 않았어요. 역사를 만들어 보세요!</div>';
   else if (chronTab === 'fame') { const sec = (t, a, f = v => v) => `<div style="margin:6px 0"><b style="color:var(--acc)">${t}</b><br>${a.length ? a.map((x, i) => `${['🥇', '🥈', '🥉'][i] || (i + 1) + '.'} ${esc(x.name)} <span class="small">${f(x.v)}</span>`).join(' · ') : '<span class="small">-</span>'}</div>`;
     const R = d.ranks; el.innerHTML = sec('⭐ 레벨', R.lv, v => 'Lv.' + Math.floor(v / 1e6)) + sec('⚔️ 사냥', R.kills, v => v + '마리') + sec('🙏 공헌', R.contrib) + sec('😇 선행', R.karma) + sec('😈 악명', R.villain, v => '-' + v) + sec('💰 부자', R.rich, v => v + 'G') + sec('🏗️ 건축', R.built, v => v + '블록') + sec('🏪 장사', R.sales, v => v + 'G'); }
-  else if (chronTab === 'eco') { el.innerHTML = '<div class="small">몬스터를 많이 잡으면 줄어들고, 아무도 안 잡으면 불어나요. 너무 불어나면 세계 위협도가 빨리 올라 침공이 와요.</div>';
-    for (const m of Object.values(defs.monDefs)) { const v = d.info.eco[m.id] == null ? 1 : d.info.eco[m.id]; const lab = v < 0.15 ? ['멸종', '#888'] : v < 0.3 ? ['멸종 위기', '#ff7a7a'] : v > 1.3 ? ['과잉 번식', '#ffb23a'] : ['안정', '#7ee787']; const r = document.createElement('div'); r.className = 'rc'; r.appendChild(iconCanvas(m.img, 32, 'mon'));
-      r.insertAdjacentHTML('beforeend', `<div class="ins"><span style="font-size:13px">${esc(m.name)}</span> <span style="color:${lab[1]}">${lab[0]}</span> <span class="small">${d.firsts[m.id] ? '· 최초 처치: ' + esc(d.firsts[m.id]) : '· 아직 아무도 못 잡음'}</span><div class="pbar"><i style="width:${v / 1.5 * 100}%;background:${lab[1]}"></i></div></div>`); el.appendChild(r); } }
+  else if (chronTab === 'eco') { el.innerHTML = '<div class="small">지금까지 이 세계에서 쓰러진 몬스터 기록이에요.</div>';
+    for (const m of Object.values(defs.monDefs)) { const r = document.createElement('div'); r.className = 'rc'; r.appendChild(iconCanvas(m.img, 32, 'mon'));
+      r.insertAdjacentHTML('beforeend', `<div class="ins"><span style="font-size:13px">${+m.boss ? '👑 ' : ''}${esc(m.name)}</span> <span class="small">HP ${m.hp} · 공격 ${m.atk}</span><br>누적 처치 <b>${(d.kills || {})[m.id] || 0}</b>마리 · ${d.firsts[m.id] ? '최초 처치: ' + esc(d.firsts[m.id]) : '아직 아무도 못 잡음'}</div>`); el.appendChild(r); } }
   else { const w = d.info; el.innerHTML = `<div style="line-height:2">☠️ 세계 위협도: <b>${w.threat.toFixed(0)}%</b> (100%가 되면 침공)<br>${w.inv ? `🔥 침공 진행 중: ${w.inv.sp} — ${w.inv.killed}/${w.inv.need}<br>` : ''}${w.buff ? `✨ 축복: 경험치 ×${w.buff.exp}, 드랍 ×${w.buff.drop} (${esc(w.buff.why || '')})<br>` : ''}${w.looted ? '💔 마을이 약탈당해 물가가 올랐어요<br>' : ''}👥 접속자 ${w.online}명<br>🚩 영토 ${Object.keys(defs.claims || {}).length}개<br><br>내 선행 점수: <b>${me.karma}</b> · 사냥 ${me.kills} · 공헌 ${me.contrib}${(me.outlaw || 0) > Date.now() ? `<br><span style="color:#ff5a5a">☠ 현상수배 중 (현상금 ${me.bounty}G)</span>` : ''}</div>`; }
 }
 // 세계 상태 바
