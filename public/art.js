@@ -6,60 +6,76 @@
 // =============================================================
 const ART = (() => {
   const clamp = (v, a, b) => Math.max(a, Math.min(b, v));
+  // K배 해상도: 논리 좌표 16칸 = 실제 16×K 픽셀. 도형·질감·외곽선은 실제 해상도로 그려서 훨씬 세밀해요.
+  const K = 2, N = 16 * K, F = 1 / K;
   function cv(w, h) { const c = document.createElement('canvas'); c.width = w; c.height = h; const x = c.getContext('2d', { willReadFrequently: true }); x.imageSmoothingEnabled = false; return [c, x]; }
+  function kcv(w, h) { const c = document.createElement('canvas'); c.width = Math.round(w * K); c.height = Math.round(h * K); const x = c.getContext('2d', { willReadFrequently: true }); x.imageSmoothingEnabled = false; x.scale(K, K); return [c, x]; }
   function hashi(x, y, s = 0) { let h = (Math.imul(x | 0, 374761393) + Math.imul(y | 0, 668265263) + Math.imul(s | 0, 1442695041)) | 0; h = Math.imul(h ^ (h >>> 13), 1274126177); return ((h ^ (h >>> 16)) >>> 0) / 4294967296; }
   function hexrgb(h) { const n = parseInt(h.slice(1, 7), 16); return [n >> 16, (n >> 8) & 255, n & 255]; }
   const hex = (r, g, b) => '#' + [r, g, b].map(v => Math.round(clamp(v, 0, 255)).toString(16).padStart(2, '0')).join('');
   function mix(a, b, t) { const A = hexrgb(a), B = hexrgb(b); return hex(A[0] + (B[0] - A[0]) * t, A[1] + (B[1] - A[1]) * t, A[2] + (B[2] - A[2]) * t); }
-  // 그림자는 보랏빛, 빛은 따뜻한 색으로 (도트 그래픽의 색조 이동)
   function shade(c, a) { return a < 0 ? mix(c, '#1a0f33', -a) : mix(c, '#fff6d6', a); }
   const P = (x, c, X, Y, W = 1, H = 1) => { x.fillStyle = c; x.fillRect(X, Y, W, H); };
-  function disc(x, c, cx, cy, rx, ry = rx) { x.fillStyle = c; for (let y = Math.floor(cy - ry); y <= cy + ry; y++) for (let X = Math.floor(cx - rx); X <= cx + rx; X++) { const dx = (X + 0.5 - cx) / rx, dy = (y + 0.5 - cy) / ry; if (dx * dx + dy * dy <= 1) x.fillRect(X, y, 1, 1); } }
-  function line(x, c, x0, y0, x1, y1, w = 1) { const n = Math.max(Math.abs(x1 - x0), Math.abs(y1 - y0)); x.fillStyle = c; for (let i = 0; i <= n; i++) { const t = n ? i / n : 0; x.fillRect(Math.round(x0 + (x1 - x0) * t), Math.round(y0 + (y1 - y0) * t), w, w); } }
+  const Q = (x, c, X, Y, W = F, H = F) => { x.fillStyle = c; x.fillRect(X, Y, W, H); };   // 실제 1픽셀
+  function fine(x0, y0, x1, y1, fn) { for (let fy = Math.floor(y0 * K); fy < Math.ceil(y1 * K); fy++) for (let fx = Math.floor(x0 * K); fx < Math.ceil(x1 * K); fx++) fn(fx / K, fy / K, (fx + 0.5) / K, (fy + 0.5) / K, fx, fy); }
+  function disc(x, c, cx, cy, rx, ry = rx) { x.fillStyle = c; fine(cx - rx, cy - ry, cx + rx, cy + ry, (X, Y, mx, my) => { const dx = (mx - cx) / rx, dy = (my - cy) / ry; if (dx * dx + dy * dy <= 1) x.fillRect(X, Y, F, F); }); }
+  function line(x, c, x0, y0, x1, y1, w = 1) { const n = Math.ceil(Math.max(Math.abs(x1 - x0), Math.abs(y1 - y0)) * K); x.fillStyle = c; for (let i = 0; i <= n; i++) { const t = n ? i / n : 0; x.fillRect(Math.round((x0 + (x1 - x0) * t) * K) / K, Math.round((y0 + (y1 - y0) * t) * K) / K, w, w); } }
   const BAYER = [0, 8, 2, 10, 12, 4, 14, 6, 3, 11, 1, 9, 15, 7, 13, 5];
-  const bay = (X, Y) => BAYER[(Y & 3) * 4 + (X & 3)] / 16;
-  // 빛 받는 덩어리(바위, 슬라임, 나뭇잎 뭉치 등)
+  const bay = (X, Y) => BAYER[((Y | 0) & 3) * 4 + ((X | 0) & 3)] / 16;
+  // 빛 받는 덩어리 (실제 해상도로 계산 → 부드러운 음영)
   function blob(x, cx, cy, rx, ry, base, o = {}) {
-    const lo = shade(base, -(o.dark || 0.38)), lo2 = shade(base, -(o.dark || 0.38) * 1.7), hi = shade(base, o.light || 0.22), sp = shade(base, 0.55);
-    for (let y = Math.floor(cy - ry); y <= cy + ry; y++) for (let X = Math.floor(cx - rx); X <= cx + rx; X++) {
-      const nx = (X + 0.5 - cx) / rx, ny = (y + 0.5 - cy) / ry, d = nx * nx + ny * ny; if (d > 1) continue;
-      const L = -(nx * 0.55 + ny * 0.85) + (bay(X, y) - 0.5) * 0.35 - d * 0.25;
-      let col = L > 0.42 ? hi : L > -0.3 ? base : L > -0.75 ? lo : lo2;
-      if (o.spec && L > 0.7 && d < 0.4) col = sp;
-      if (o.alpha) x.globalAlpha = o.alpha; P(x, col, X, y); x.globalAlpha = 1;
-    }
+    const lo = shade(base, -(o.dark || 0.38)), lo2 = shade(base, -(o.dark || 0.38) * 1.7), hi = shade(base, o.light || 0.22), sp = shade(base, 0.55), mid = shade(base, (o.light || 0.22) * 0.45), mlo = shade(base, -(o.dark || 0.38) * 0.5);
+    fine(cx - rx, cy - ry, cx + rx, cy + ry, (X, Y, mx, my, fx, fy) => {
+      const nx = (mx - cx) / rx, ny = (my - cy) / ry, d = nx * nx + ny * ny; if (d > 1) return;
+      const L = -(nx * 0.55 + ny * 0.85) + (bay(fx, fy) - 0.5) * 0.28 - d * 0.25;
+      let col = L > 0.5 ? hi : L > 0.2 ? mid : L > -0.25 ? base : L > -0.5 ? mlo : L > -0.8 ? lo : lo2;
+      if (o.spec && L > 0.72 && d < 0.35) col = sp;
+      if (o.alpha) x.globalAlpha = o.alpha; Q(x, col, X, Y); x.globalAlpha = 1;
+    });
   }
-  function grain(x, cols, dens, s) { for (let i = 0; i < 256; i++) { const r = hashi(i & 15, i >> 4, s); if (r < dens) P(x, cols[Math.floor(hashi(i, s, 7) * cols.length)], i & 15, i >> 4); } }
-  function outline(c, col = '#1e1428') {
-    const x = c.getContext('2d'), w = c.width, h = c.height; const d = x.getImageData(0, 0, w, h), a = d.data, o = new Uint8ClampedArray(a); const [r, g, b] = hexrgb(col);
-    for (let y = 0; y < h; y++) for (let X = 0; X < w; X++) { const i = (y * w + X) * 4; if (a[i + 3] > 20) continue; const n = (xx, yy) => xx >= 0 && yy >= 0 && xx < w && yy < h && a[(yy * w + xx) * 4 + 3] > 120; if (n(X - 1, y) || n(X + 1, y) || n(X, y - 1) || n(X, y + 1)) { o[i] = r; o[i + 1] = g; o[i + 2] = b; o[i + 3] = 255; } }
+  function grain(x, cols, dens, s) { for (let fy = 0; fy < N; fy++) for (let fx = 0; fx < N; fx++) { const r = hashi(fx, fy, s); if (r < dens) Q(x, cols[Math.floor(hashi(fx * 7 + fy, s, 7) * cols.length)], fx / K, fy / K); } }
+  // 외곽선: 바로 옆 색을 어둡게 한 선택적 외곽선 (검은 테두리보다 훨씬 부드럽고 고급스러움)
+  function outline(c, col) {
+    const x = c.getContext('2d'), w = c.width, h = c.height; const d = x.getImageData(0, 0, w, h), a = d.data, o = new Uint8ClampedArray(a); const fixed = col ? hexrgb(col) : null;
+    for (let y = 0; y < h; y++) for (let X = 0; X < w; X++) { const i = (y * w + X) * 4; if (a[i + 3] > 20) continue; let src = -1; for (const [dx, dy] of [[0, 1], [1, 0], [-1, 0], [0, -1]]) { const xx = X + dx, yy = y + dy; if (xx >= 0 && yy >= 0 && xx < w && yy < h && a[(yy * w + xx) * 4 + 3] > 120) { src = (yy * w + xx) * 4; break; } }
+      if (src < 0) continue; if (fixed) { o[i] = fixed[0]; o[i + 1] = fixed[1]; o[i + 2] = fixed[2]; } else { o[i] = a[src] * 0.28 + 14; o[i + 1] = a[src + 1] * 0.24 + 8; o[i + 2] = a[src + 2] * 0.3 + 26; } o[i + 3] = 255; }
+    x.putImageData(new ImageData(o, w, h), 0, 0); return c;
+  }
+  // 입체 조명: 왼쪽 위 가장자리는 밝게, 오른쪽 아래 가장자리는 어둡게 + 미세한 재질 노이즈
+  function lit(c, amt = 0.2, noise = 0.05) {
+    const x = c.getContext('2d'), w = c.width, h = c.height; const d = x.getImageData(0, 0, w, h), a = d.data, o = new Uint8ClampedArray(a);
+    const A = (X, Y) => X >= 0 && Y >= 0 && X < w && Y < h ? a[(Y * w + X) * 4 + 3] > 100 : false;
+    for (let y = 0; y < h; y++) for (let X = 0; X < w; X++) { const i = (y * w + X) * 4; if (a[i + 3] < 100) continue;
+      let k = 1 + (hashi(X, y, 99) - 0.5) * noise * 2;
+      if (!A(X, y - 1) || !A(X - 1, y)) k *= 1 + amt; else if (!A(X, y - 2) || !A(X - 2, y)) k *= 1 + amt * 0.4;
+      if (!A(X, y + 1) || !A(X + 1, y)) k *= 1 - amt; else if (!A(X, y + 2) || !A(X + 2, y)) k *= 1 - amt * 0.35;
+      for (let j = 0; j < 3; j++) o[i + j] = clamp(a[i + j] * k + (k > 1 ? (k - 1) * 40 : 0), 0, 255); }
     x.putImageData(new ImageData(o, w, h), 0, 0); return c;
   }
   function flip(c) { const [n, x] = cv(c.width, c.height); x.translate(c.width, 0); x.scale(-1, 1); x.drawImage(c, 0, 0); return n; }
   // 셀(돌바닥·용암 지각용) 보로노이
-  function cells(v, n, fn) { const pts = []; for (let k = 0; k < n; k++) pts.push([hashi(k, v, 11) * 16, hashi(k, v, 12) * 16]); const id = new Int8Array(256), edge = new Uint8Array(256);
-    for (let y = 0; y < 16; y++) for (let X = 0; X < 16; X++) { let d1 = 1e9, d2 = 1e9, b = 0; for (let k = 0; k < n; k++) for (const ox of [-16, 0, 16]) for (const oy of [-16, 0, 16]) { const dx = X + 0.5 - pts[k][0] - ox, dy = y + 0.5 - pts[k][1] - oy, d = Math.sqrt(dx * dx + dy * dy); if (d < d1) { d2 = d1; d1 = d; b = k; } else if (d < d2) d2 = d; } id[y * 16 + X] = b; edge[y * 16 + X] = d2 - d1 < 1.15 ? 1 : 0; }
-    for (let y = 0; y < 16; y++) for (let X = 0; X < 16; X++) fn(X, y, id[y * 16 + X], edge[y * 16 + X], (xx, yy) => edge[(((yy % 16) + 16) % 16) * 16 + (((xx % 16) + 16) % 16)]); }
-
+  function cells(v, n, fn, thick = 0.75) { const pts = []; for (let k = 0; k < n; k++) pts.push([hashi(k, v, 11) * 16, hashi(k, v, 12) * 16]); const id = new Int8Array(N * N), edge = new Uint8Array(N * N);
+    for (let fy = 0; fy < N; fy++) for (let fx = 0; fx < N; fx++) { const X = (fx + 0.5) / K, Y = (fy + 0.5) / K; let d1 = 1e9, d2 = 1e9, b = 0; for (let k = 0; k < n; k++) for (const ox of [-16, 0, 16]) for (const oy of [-16, 0, 16]) { const dx = X - pts[k][0] - ox, dy = Y - pts[k][1] - oy, d = Math.sqrt(dx * dx + dy * dy); if (d < d1) { d2 = d1; d1 = d; b = k; } else if (d < d2) d2 = d; } id[fy * N + fx] = b; edge[fy * N + fx] = d2 - d1 < thick ? 1 : 0; }
+    for (let fy = 0; fy < N; fy++) for (let fx = 0; fx < N; fx++) fn(fx / K, fy / K, id[fy * N + fx], edge[fy * N + fx], (dx, dy) => edge[(((fy + dy) % N + N) % N) * N + (((fx + dx) % N + N) % N)], fx, fy); }
   // =============== 타일 ===============
   const TILE_FRAMES = { water: 4, deep: 4, lava: 4, swamp: 2, void: 2, bridge: 4 };
   function waterBase(x, deep, v, f) {
     const b = deep ? '#1d5190' : '#2e7fc6', d2 = deep ? '#184680' : '#2a72b8', hl = deep ? '#3570b0' : '#5aaae6', sp = deep ? '#7aa8d8' : '#d6f2ff';
     P(x, b, 0, 0, 16, 16);
-    for (let y = 0; y < 16; y++) for (let X = 0; X < 16; X++) { const w = Math.sin((X + f * 1.5) * 0.7 + y * 0.9 + v) + Math.sin(y * 1.7 - f + X * 0.3); if (w > 1.1 && bay(X, y) < 0.6) P(x, d2, X, y); }
-    for (let k = 0; k < 3; k++) { const wx = Math.floor(hashi(k, v, 5) * 16 + f * 1.5) % 16, wy = (k * 5 + v * 3 + 2) % 15; for (let i = 0; i < 4; i++) P(x, hl, (wx + i) % 16, wy + (i === 1 || i === 2 ? -1 : 0)); if ((f + k) % 4 === 0) P(x, sp, (wx + 1) % 16, wy - 1); }
+    fine(0, 0, 16, 16, (X, Y, mx, my, fx, fy) => { const w = Math.sin((mx + f * 1.5) * 0.7 + my * 0.9 + v) + Math.sin(my * 1.7 - f + mx * 0.3); if (w > 1.05 && bay(fx, fy) < 0.6) Q(x, d2, X, Y); else if (w < -1.5 && bay(fx, fy) < 0.3) Q(x, shade(b, 0.08), X, Y); });
+    for (let k = 0; k < 3; k++) { const wx = Math.floor(hashi(k, v, 5) * 16 + f * 1.5) % 16, wy = (k * 5 + v * 3 + 2) % 15; for (let i = 0; i < 8; i++) Q(x, hl, ((wx + i * F) % 16), wy + (i >= 2 && i <= 5 ? -F : 0)); if ((f + k) % 4 === 0) { Q(x, sp, (wx + 1) % 16, wy - F); Q(x, sp, (wx + 1.5) % 16, wy - F); } }
   }
   function makeTile(id, v, f) {
-    const [c, x] = cv(16, 16); const s = v * 7 + 1 + id.length * 31;
-    const tufts = (dark, mid, light, n) => { for (let k = 0; k < n; k++) { const gx = 1 + Math.floor(hashi(k, s, 1) * 13), gy = 2 + Math.floor(hashi(k, s, 2) * 12); P(x, dark, gx, gy + 1); P(x, dark, gx + 2, gy + 1); P(x, mid, gx + 1, gy); P(x, mid, gx, gy); P(x, light, gx + 1, gy - 1); } };
-    const pebbles = (n, base) => { for (let k = 0; k < n; k++) { const px = Math.floor(hashi(k, s, 4) * 14), py = 1 + Math.floor(hashi(k, s, 6) * 13); P(x, shade(base, -0.3), px, py + 1, 2, 1); P(x, base, px, py, 2, 1); P(x, shade(base, 0.35), px, py); } };
-    const bricks = (base, mortar, moss) => { P(x, mortar, 0, 0, 16, 16); for (let r = 0; r < 4; r++) { const off = r % 2 ? 4 : 0; for (let bx = -off; bx < 16; bx += 8) { const col = shade(base, (hashi(bx + 9, r, s) - 0.5) * 0.3); P(x, col, bx + 1, r * 4 + 1, 7, 3); P(x, shade(col, 0.22), bx + 1, r * 4 + 1, 7, 1); P(x, shade(col, 0.1), bx + 1, r * 4 + 1, 1, 3); P(x, shade(col, -0.22), bx + 1, r * 4 + 3, 7, 1); if (hashi(bx, r, s + 3) < 0.3) P(x, shade(col, -0.35), bx + 3 + Math.floor(hashi(bx, r, s) * 4), r * 4 + 2); if (moss && hashi(bx, r, s + 9) < 0.25) P(x, '#5f8a3a', bx + 2, r * 4 + 3, 2, 1); } } };
+    const [c, x] = kcv(16, 16); const s = v * 7 + 1 + id.length * 31;
+    const tufts = (dark, mid, light, n) => { for (let k = 0; k < n * 2; k++) { const gx = 1 + hashi(k, s, 1) * 13, gy = 3 + hashi(k, s, 2) * 12; for (let j = 0; j < 3; j++) { const hh = 3 + Math.floor(hashi(k, j, s) * 4), bx = Math.round((gx + j * 0.5) * K) / K, lean = j === 0 ? -F : j === 2 ? F : 0; for (let t = 0; t < hh; t++) Q(x, t === hh - 1 ? light : t > hh / 2 ? mid : dark, bx + (t > hh / 2 ? lean : 0), Math.round(gy * K) / K - t * F); } } };
+    const pebbles = (n, base) => { for (let k = 0; k < n; k++) { const px = 1 + hashi(k, s, 4) * 13, py = 2 + hashi(k, s, 6) * 12; blob(x, px, py, 1.1 + hashi(k, s, 8) * 0.6, 0.8, base, { spec: 1 }); } };
+    const bricks = (base, mortar, moss) => { P(x, mortar, 0, 0, 16, 16); for (let r = 0; r < 4; r++) { const off = r % 2 ? 4 : 0; for (let bx = -off; bx < 16; bx += 8) { const col = shade(base, (hashi(bx + 9, r, s) - 0.5) * 0.3); P(x, col, bx + 1, r * 4 + 1, 7, 3); Q(x, shade(col, 0.28), bx + 1, r * 4 + 1, 7, F); Q(x, shade(col, 0.14), bx + 1, r * 4 + 1, F, 3); Q(x, shade(col, -0.28), bx + 1, r * 4 + 4 - F, 7, F); Q(x, shade(col, -0.12), bx + 8 - F, r * 4 + 1, F, 3); for (let g = 0; g < 4; g++) Q(x, shade(col, (hashi(bx, r, g + s) - 0.5) * 0.3), bx + 1.5 + hashi(g, bx, s) * 6, r * 4 + 1.5 + hashi(bx, g, s) * 2); if (hashi(bx, r, s + 3) < 0.3) P(x, shade(col, -0.35), bx + 3 + Math.floor(hashi(bx, r, s) * 4), r * 4 + 2); if (moss && hashi(bx, r, s + 9) < 0.25) P(x, '#5f8a3a', bx + 2, r * 4 + 3, 2, 1); } } };
     switch (id) {
       case 'grass': P(x, '#59a447', 0, 0, 16, 16); grain(x, ['#67b552', '#4d973e', '#60ad4c', '#72c05a'], 0.5, s); tufts('#3e8333', '#4e9a3e', '#8ad66d', 3 + (v % 2));
         if (v === 5) { P(x, '#ffffff', 4, 6); P(x, '#ffffff', 3, 7); P(x, '#ffffff', 5, 7); P(x, '#ffffff', 4, 8); P(x, '#ffd84a', 4, 7); } if (v === 6) { P(x, '#ff8ab0', 11, 10); P(x, '#ffd0e0', 11, 9); } if (v === 7) pebbles(1, '#9aa0a8'); break;
       case 'grass2': P(x, '#3d8637', 0, 0, 16, 16); grain(x, ['#4a9642', '#336f2f', '#2f6a2b', '#448e3d'], 0.55, s); tufts('#285a26', '#357a33', '#5cae53', 4 + (v % 3)); if (v % 3 === 0) { P(x, '#8a6a30', 3 + v, 10); P(x, '#a8803a', 4 + v, 10); } break;
       case 'dirt': P(x, '#9a6b41', 0, 0, 16, 16); grain(x, ['#a7794c', '#8a5e36', '#b08458', '#93653d'], 0.55, s); pebbles(2 + (v % 2), '#a88a6a'); if (v % 4 === 0) line(x, '#7e5432', 2, 9, 6, 11); break;
-      case 'path': cells(v, 6, (X, y, k, e, E) => { if (e) P(x, (X + y) % 3 ? '#57504a' : '#4a443e', X, y); else { const col = shade('#a59c8d', (hashi(k, v, 5) - 0.5) * 0.32); P(x, E(X, y - 1) || E(X - 1, y) ? shade(col, 0.24) : E(X, y + 1) || E(X + 1, y) ? shade(col, -0.26) : col, X, y); } }); if (v % 4 === 1) P(x, '#6f9a48', 3, 9); break;
+      case 'path': cells(v, 6, (X, Y, k, e, E, fx, fy) => { if (e) Q(x, (fx + fy) % 3 ? '#4f4842' : '#433d38', X, Y); else { const col = shade('#a59c8d', (hashi(k, v, 5) - 0.5) * 0.32); let c2 = E(0, -1) || E(-1, 0) ? shade(col, 0.28) : E(0, -2) || E(-2, 0) ? shade(col, 0.12) : E(0, 1) || E(1, 0) ? shade(col, -0.3) : E(0, 2) || E(2, 0) ? shade(col, -0.12) : col; if (hashi(fx, fy, s) < 0.12) c2 = shade(c2, (hashi(fy, fx, s) - 0.5) * 0.25); Q(x, c2, X, Y); } }); if (v % 4 === 1) { Q(x, '#6f9a48', 3, 9, 1, F); Q(x, '#8ac25a', 3.5, 8.5); } break;
       case 'sand': P(x, '#e2cb8c', 0, 0, 16, 16); grain(x, ['#ecd8a0', '#d6bd7a', '#f3e4b8', '#dcc483'], 0.5, s);
         for (let k = 0; k < 2; k++) { const y0 = 4 + k * 7 + (v % 3); const x0 = Math.floor(hashi(k, s) * 8); for (let i = 0; i < 6; i++) { const yy = y0 + Math.round(Math.sin(i * 0.9) * 0.8); P(x, '#c9ad6a', x0 + i, yy); P(x, '#f6e8c0', x0 + i, yy - 1); } } if (v === 4) { P(x, '#f8e0e8', 10, 12); P(x, '#e8b8c8', 11, 12); } break;
       case 'water': waterBase(x, false, v, f); break;
@@ -73,7 +89,7 @@ const ART = (() => {
       case 'snow': P(x, '#edf3f9', 0, 0, 16, 16); grain(x, ['#ffffff', '#dbe5f0', '#e4ecf5'], 0.4, s); for (let y = 0; y < 16; y++) for (let X = 0; X < 16; X++) { const dx = (X - 5 - v) / 6, dy = (y - 10) / 3; if (dx * dx + dy * dy < 1 && bay(X, y) < 0.5) P(x, '#cbd9e8', X, y); } if (v % 2) P(x, '#ffffff', 3 + v, 4); break;
       case 'ice': { P(x, '#a4d7ee', 0, 0, 16, 16); grain(x, ['#b6e2f4', '#93cbe6'], 0.3, s); line(x, '#e2f7ff', 1, 14, 8, 7); line(x, '#e2f7ff', 9, 15, 14, 10); line(x, '#7cb8d8', 3 + v, 2, 7, 6); line(x, '#7cb8d8', 7, 6, 6, 9); break; }
       case 'lava': { const glow = ['#ff8a20', '#ffa62a', '#ffc040', '#ffa62a'][f % 4], core = ['#ffd860', '#ffe88a', '#fff0b0', '#ffe88a'][f % 4];
-        cells(v, 5, (X, y, k, e, E) => { if (e) { P(x, glow, X, y); if (!E(X - 1, y) || !E(X + 1, y)) { } if (E(X, y - 1) && E(X, y + 1) && bay(X, y) < 0.4) P(x, core, X, y); } else { const col = shade('#5e1d10', (hashi(k, v, 3) - 0.5) * 0.4); P(x, E(X, y - 1) || E(X - 1, y) ? shade(col, 0.2) : E(X, y + 1) || E(X + 1, y) ? '#9a2e14' : col, X, y); } }); if ((f + v) % 4 === 0) { P(x, core, 4 + v, 6); P(x, glow, 3 + v, 6); } break; }
+        cells(v, 5, (X, Y, k, e, E, fx, fy) => { if (e) { Q(x, E(0, -1) && E(0, 1) && bay(fx, fy) < 0.5 ? core : glow, X, Y); } else { const col = shade('#5e1d10', (hashi(k, v, 3) - 0.5) * 0.4); Q(x, E(0, -1) || E(-1, 0) ? '#c84a1a' : E(0, -2) || E(-2, 0) ? shade(col, 0.2) : E(0, 1) || E(1, 0) ? '#9a2e14' : hashi(fx, fy, v) < 0.08 ? shade(col, -0.3) : col, X, Y); } }, 1.0); if ((f + v) % 4 === 0) { disc(x, core, 4 + v, 6, 0.8); } break; }
       case 'swamp': { P(x, '#4a5934', 0, 0, 16, 16); grain(x, ['#56663c', '#3f4e2c', '#5c6e40'], 0.45, s); disc(x, '#32422a', 6 + (v % 4), 9, 4, 2.4); disc(x, '#2a3824', 6 + (v % 4), 9.4, 3, 1.6); P(x, '#4e6a4a', 4 + (v % 4), 8, 2, 1); if (v % 3 === 0) { disc(x, '#5aa040', 12, 4, 2.2, 1.6); P(x, '#4a5934', 12, 3); P(x, '#8ad06a', 11, 3); } if (f) P(x, '#8aa86a', 8 + (v % 4), 9); break; }
       case 'bridge': { waterBase(x, false, v, f); for (let i = 0; i < 4; i++) { const col = shade('#a8733f', (hashi(i, s) - 0.5) * 0.25); P(x, col, 2, i * 4, 12, 3); P(x, shade(col, 0.22), 2, i * 4, 12, 1); P(x, shade(col, -0.3), 2, i * 4 + 2, 12, 1); P(x, '#3a2410', 3, i * 4 + 1); P(x, '#3a2410', 12, i * 4 + 1); } P(x, '#5a3a1c', 0, 0, 2, 16); P(x, '#7a5430', 0, 0, 1, 16); P(x, '#5a3a1c', 14, 0, 2, 16); P(x, '#7a5430', 14, 0, 1, 16); break; }
       case 'farm': { P(x, '#6e4325', 0, 0, 16, 16); for (let r = 0; r < 4; r++) { P(x, '#8c5c33', 0, r * 4, 16, 2); P(x, '#a8723f', 0, r * 4, 16, 1); P(x, '#4a2c17', 0, r * 4 + 3, 16, 1); } grain(x, ['#5e3a20', '#9a6a3a'], 0.15, s); break; }
@@ -94,19 +110,20 @@ const ART = (() => {
   // 숫자가 큰 지형이 작은 지형 위로 자연스럽게 번져요
   const PRI = { deep: 0, water: 1, lava: 1, swamp: 2, sand: 3, dirt: 4, cave: 4, grass: 5, grass2: 6, stone: 7, ice: 7.5, snow: 8 };
   const DIRS = [[0, -1], [1, 0], [0, 1], [-1, 0], [1, -1], [1, 1], [-1, 1], [-1, -1]];
-  const MASKS = DIRS.map((_, d) => { const m = new Uint8Array(256); for (let y = 0; y < 16; y++) for (let X = 0; X < 16; X++) { let dist, w;
-      if (d < 4) { dist = d === 0 ? y : d === 1 ? 15 - X : d === 2 ? 15 - y : X; const al = d === 0 || d === 2 ? X : y; w = 3.2 + Math.sin(al * 0.95 + d * 2.1) * 0.9 + Math.sin(al * 2.3 + d) * 0.5; }
-      else { const cx = d === 4 || d === 5 ? 15.5 : -0.5, cy = d === 4 || d === 7 ? -0.5 : 15.5; dist = Math.hypot(X + 0.5 - cx, y + 0.5 - cy) - 0.5; w = 4.3 + Math.sin(Math.atan2(y - cy, X - cx) * 5 + d) * 0.7; }
-      m[y * 16 + X] = dist < w - 0.6 ? 2 : dist < w + 0.5 ? 1 : 0; } return m; });
+  const MASKS = DIRS.map((_, d) => { const m = new Uint8Array(N * N); for (let fy = 0; fy < N; fy++) for (let fx = 0; fx < N; fx++) { const X = (fx + 0.5) / K, y = (fy + 0.5) / K; let dist, w;
+      if (d < 4) { dist = d === 0 ? y : d === 1 ? 16 - X : d === 2 ? 16 - y : X; const al = d === 0 || d === 2 ? X : y; w = 3.2 + Math.sin(al * 0.95 + d * 2.1) * 0.9 + Math.sin(al * 2.3 + d) * 0.5 + Math.sin(al * 5.1 + d) * 0.25; }
+      else { const cx = d === 4 || d === 5 ? 16 : 0, cy = d === 4 || d === 7 ? 0 : 16; dist = Math.hypot(X - cx, y - cy); w = 4.6 + Math.sin(Math.atan2(y - cy, X - cx) * 5 + d) * 0.7; }
+      m[fy * N + fx] = dist < w - 0.5 ? 2 : dist < w + 0.25 ? 1 : 0; } return m; });
   const edgeCache = {};
   function edge(X, mask, f, foam) {
     const fr = TILE_FRAMES[X] || 1; const k = X + '|' + mask + '|' + (f % fr) + '|' + (foam ? 1 : 0); if (edgeCache[k]) return edgeCache[k];
-    const [c, x] = cv(16, 16); x.drawImage(tile(X, 0, f), 0, 0); const id = x.getImageData(0, 0, 16, 16), d = id.data; const al = new Uint8Array(256);
-    for (let p = 0; p < 256; p++) { let a = 0; for (let b = 0; b < 8; b++) if (mask & (1 << b)) { const m = MASKS[b][p]; if (m === 2 || (m === 1 && bay(p & 15, p >> 4) < 0.5)) { a = 1; break; } } al[p] = a; }
-    const n = (X0, Y0) => X0 >= 0 && Y0 >= 0 && X0 < 16 && Y0 < 16 && al[Y0 * 16 + X0];
-    for (let p = 0; p < 256; p++) { const X0 = p & 15, Y0 = p >> 4;
-      if (al[p]) { const rim = !n(X0 - 1, Y0) || !n(X0 + 1, Y0) || !n(X0, Y0 - 1) || !n(X0, Y0 + 1); if (rim) { const t = foam ? 0.8 : 0.84; d[p * 4] *= t; d[p * 4 + 1] *= t; d[p * 4 + 2] *= t; } d[p * 4 + 3] = 255; }
-      else if (foam && (n(X0 - 1, Y0) || n(X0 + 1, Y0) || n(X0, Y0 - 1) || n(X0, Y0 + 1))) { d[p * 4] = 220; d[p * 4 + 1] = 242; d[p * 4 + 2] = 255; d[p * 4 + 3] = 190; }
+    const [c, x] = cv(N, N); x.drawImage(tile(X, 0, f), 0, 0); const id = x.getImageData(0, 0, N, N), d = id.data; const al = new Uint8Array(N * N);
+    for (let p = 0; p < N * N; p++) { let a = 0; for (let b = 0; b < 8; b++) if (mask & (1 << b)) { const m = MASKS[b][p]; if (m === 2 || (m === 1 && bay(p % N, (p / N) | 0) < 0.5)) { a = 1; break; } } al[p] = a; }
+    const n = (X0, Y0) => X0 >= 0 && Y0 >= 0 && X0 < N && Y0 < N && al[Y0 * N + X0];
+    for (let p = 0; p < N * N; p++) { const X0 = p % N, Y0 = (p / N) | 0;
+      if (al[p]) { const rim = !n(X0 - 1, Y0) || !n(X0 + 1, Y0) || !n(X0, Y0 - 1) || !n(X0, Y0 + 1); const rim2 = !rim && (!n(X0 - 2, Y0) || !n(X0 + 2, Y0) || !n(X0, Y0 - 2) || !n(X0, Y0 + 2)); const t = rim ? (foam ? 0.78 : 0.82) : rim2 ? 0.92 : 1; d[p * 4] *= t; d[p * 4 + 1] *= t; d[p * 4 + 2] *= t; d[p * 4 + 3] = 255; }
+      else if (foam && (n(X0 - 1, Y0) || n(X0 + 1, Y0) || n(X0, Y0 - 1) || n(X0, Y0 + 1))) { d[p * 4] = 225; d[p * 4 + 1] = 245; d[p * 4 + 2] = 255; d[p * 4 + 3] = 210; }
+      else if (foam && (n(X0 - 2, Y0) || n(X0 + 2, Y0) || n(X0, Y0 - 2) || n(X0, Y0 + 2)) && bay(X0, Y0) < 0.5) { d[p * 4] = 200; d[p * 4 + 1] = 235; d[p * 4 + 2] = 255; d[p * 4 + 3] = 120; }
       else d[p * 4 + 3] = 0; }
     x.putImageData(id, 0, 0); return (edgeCache[k] = c);
   }
@@ -119,21 +136,23 @@ const ART = (() => {
     blob(x, cx, cy + 2, R, R * 0.82, shade(base, -0.25), { dark: 0.35 });
     const cl = [[-0.45, 0.15, 0.55], [0.45, 0.15, 0.55], [0, -0.3, 0.62], [-0.25, -0.55, 0.42], [0.3, -0.5, 0.4], [-0.6, -0.15, 0.4], [0.62, -0.15, 0.38]];
     for (const [ox, oy, r] of cl) blob(x, cx + ox * R, cy + oy * R, R * r, R * r * 0.88, base, { light: 0.25 });
-    for (let i = 0; i < 18; i++) { const a = hashi(i, seed) * 6.28, rr = Math.sqrt(hashi(i, seed, 2)) * R * 0.85; const px = Math.round(cx + Math.cos(a) * rr), py = Math.round(cy + Math.sin(a) * rr * 0.8); P(x, hashi(i, seed, 3) < 0.5 ? shade(base, 0.38) : shade(base, -0.3), px, py); }
+    for (let i = 0; i < 70; i++) { const a = hashi(i, seed) * 6.28, rr = Math.sqrt(hashi(i, seed, 2)) * R * 0.88; const px = Math.round((cx + Math.cos(a) * rr) * K) / K, py = Math.round((cy + Math.sin(a) * rr * 0.8) * K) / K; const up = Math.sin(a) < 0 && Math.cos(a) < 0.3; const col = up ? (hashi(i, seed, 3) < 0.6 ? shade(base, 0.42) : shade(base, 0.2)) : (hashi(i, seed, 3) < 0.6 ? shade(base, -0.32) : shade(base, -0.12)); Q(x, col, px, py); if (hashi(i, seed, 5) < 0.4) Q(x, col, px + F, py); }
   }
   function makeObj(id, f) {
-    let c, x; const S = (w, h) => { [c, x] = cv(w, h); };
-    let doOutline = true, oc = '#1e1428';
+    let c, x; const S = (w, h) => { [c, x] = kcv(w, h); };
+    let doOutline = true, oc;
     const flame = (cx, cy, sc = 1) => { const h = [0, 1, 0, -1][f % 4]; disc(x, '#ff5a1a', cx, cy - 1.6 * sc + h * 0.3, 2.3 * sc, 3.3 * sc); disc(x, '#ffa22e', cx, cy - 1.1 * sc, 1.6 * sc, 2.4 * sc); disc(x, '#fff1a0', cx, cy - 0.6 * sc, 0.8 * sc, 1.3 * sc); if (f % 2) P(x, '#ffd060', Math.round(cx + h), Math.round(cy - 5 * sc)); };
     const sway = [0, 1, 0, -1][f % 4];
     switch (id) {
       case 'tree': { S(32, 40); P(x, '#4a2e18', 13, 26, 6, 14); P(x, '#6b4426', 14, 26, 3, 14); P(x, '#8a5a33', 14, 27, 1, 11); P(x, '#4a2e18', 11, 37, 3, 3); P(x, '#4a2e18', 18, 37, 3, 3); P(x, '#3a2212', 17, 30, 1, 3);
-        const [cc, cx2] = cv(32, 32); const xx = x; x = cx2; canopy(x, 16, 15, 13, '#3f9a42', 3); x = xx;
-        for (let y = 0; y < 32; y++) { const off = y < 14 ? sway : y < 22 ? (sway > 0 ? 1 : 0) * (y % 2) : 0; x.drawImage(cc, 0, y, 32, 1, off, y, 32, 1); } break; }
+        const [cc, cx2] = kcv(32, 32); canopy(cx2, 16, 15, 13, '#3f9a42', 3); for (let i = 0; i < 6; i++) disc(cx2, '#e84a5a', 8 + hashi(i, 4) * 16, 9 + hashi(i, 5) * 12, 0.6);
+        for (let fy = 0; fy < 32 * K; fy++) { const y = fy / K; const off = y < 14 ? sway * 0.5 : y < 22 ? sway * 0.25 : 0; x.drawImage(cc, 0, fy, 32 * K, 1, off, y, 32, F); }
+        for (let k = 0; k < 6; k++) Q(x, '#3a2212', 14 + hashi(k, 7) * 3, 27 + k * 2, F, 1); break; }
       case 'pine': { S(24, 40); P(x, '#4a2e18', 10, 32, 4, 8); P(x, '#6b4426', 11, 32, 2, 8);
-        const [cc, c2] = cv(24, 34); const xx = x; x = c2;
+        const [cc, c2] = kcv(24, 34); const xx = x; x = c2;
         for (let k = 0; k < 4; k++) { const w = 4 + k * 2.4, y0 = 2 + k * 7; for (let r = 0; r < 9; r++) { const ww = Math.round(w * (r / 8)); for (let X = 12 - ww; X <= 12 + ww; X++) { const L = (12 - X) / (ww + 1) - r / 12 + (bay(X, r) - 0.5) * 0.3; P(x, L > 0.35 ? '#3e9a58' : L > -0.2 ? '#2b7a45' : '#1f5c36', X, y0 + r); } } P(x, '#5ab870', 11, y0 + 2, 1, 2); }
-        x = xx; for (let y = 0; y < 34; y++) x.drawImage(cc, 0, y, 24, 1, y < 16 ? sway : 0, y, 24, 1); break; }
+        for (let i = 0; i < 40; i++) Q(x, hashi(i, 2) < 0.5 ? '#5ac878' : '#174a2a', 5 + hashi(i, 3) * 14, 3 + hashi(i, 4) * 30);
+        x = xx; for (let fy = 0; fy < 34 * K; fy++) { const y = fy / K; x.drawImage(cc, 0, fy, 24 * K, 1, y < 16 ? sway * 0.5 : 0, y, 24, F); } break; }
       case 'palm': { S(32, 40); for (let i = 0; i < 26; i++) { const t = i / 26; const px = Math.round(16 + Math.sin(t * 2.2) * 3 - t * 2); P(x, i % 3 ? '#8a6235' : '#6d4a26', px, 39 - i, 3, 1); P(x, '#a87a45', px, 39 - i); }
         for (const [dx, dy, l] of [[-1, 0.3, 12], [1, 0.3, 12], [-0.8, -0.5, 10], [0.8, -0.5, 10], [-0.2, -1, 7], [0.3, 0.9, 8]]) { for (let i = 0; i < l; i++) { const px = Math.round(15 + dx * i + sway * (i / l)), py = Math.round(11 + dy * i + (i * i) / (l * 1.2)); P(x, '#2e8a36', px, py, 2, 2); P(x, '#5ac25a', px, py); } }
         disc(x, '#6a4a22', 14, 13, 1.6); disc(x, '#6a4a22', 17, 13, 1.6); P(x, '#a8803a', 13, 12); break; }
@@ -177,7 +196,7 @@ const ART = (() => {
       case 'rubble': S(16, 12); doOutline = true; blob(x, 5, 8, 4, 2.5, '#7a7f87'); blob(x, 11, 9, 3.5, 2.2, '#8a5a33'); blob(x, 8, 6, 2.5, 1.8, '#868c95'); break;
       default: S(16, 16); P(x, '#ff00ff', 4, 4, 8, 8);
     }
-    if (doOutline && id !== 'portal') outline(c, oc);
+    if (doOutline && id !== 'portal') { lit(c, 0.18, 0.06); outline(c, oc); }
     return c;
   }
   const objCache = {};
@@ -185,57 +204,70 @@ const ART = (() => {
   const TALL = { tree: 1, pine: 1, palm: 1, dead: 1, statue: 1, lamp: 1, monument: 1, wwall: 1, swall: 1, stall: 1, flag: 1, portal: 1 };
 
   // =============== 사람형 캐릭터 ===============
+  // 32×32 실제 해상도로 새로 그린 캐릭터 (f()는 실제 픽셀 좌표)
   function drawHuman(L, dir, fr, ex = {}) {
-    const [c, x] = cv(16, 16); const side = dir === 1 || dir === 2;
+    const [c, x] = kcv(16, 16); const f = (col, X, Y, W = 1, H = 1) => { x.fillStyle = col; x.fillRect(X / K, Y / K, W / K, H / K); };
+    const side = dir === 1 || dir === 2;
     const skin = L.skin || '#f2c9a0', hair = L.hair || '#5a3a22', shirt = L.shirt || '#3b7dd8', pants = L.pants || '#2c2f4a', shoe = L.shoe || '#3a2418';
-    const skD = shade(skin, -0.22), hD = shade(hair, -0.3), hL = shade(hair, 0.3), sD = shade(shirt, -0.28), sL = shade(shirt, 0.22), pD = shade(pants, -0.3), eye = ex.eye || '#1e1428';
-    const by = fr === 1 || fr === 2 ? 1 : 0;   // 걸을 때 몸이 살짝 내려감
-    const swing = fr === 1 ? 1 : fr === 2 ? -1 : 0;
+    const skD = shade(skin, -0.2), skDD = shade(skin, -0.38), hD = shade(hair, -0.32), hL = shade(hair, 0.32), sD = shade(shirt, -0.28), sDD = shade(shirt, -0.45), sL = shade(shirt, 0.25), pD = shade(pants, -0.32), pL = shade(pants, 0.2), shL = shade(shoe, 0.35);
+    const eye = ex.eye || '#1e1428', iris = ex.iris || '#3a5ad8';
+    const by = fr === 1 || fr === 2 ? 1 : 0, sw = fr === 1 ? 1 : fr === 2 ? -1 : 0, H0 = 2 + by, B = 17 + by;
+    const head = (cx) => { blob(x, cx / K, (H0 + 8) / K, 8.2 / K, 7.6 / K, skin, { light: 0.14, dark: 0.22 }); };
     if (!side) {
-      // 다리
-      const lA = fr === 1 ? 0 : fr === 2 ? -1 : 0, lB = fr === 2 ? 0 : fr === 1 ? -1 : 0;
-      P(x, pants, 5, 12 + lA, 2, 3 + (lA ? 0 : 0)); P(x, pD, 6, 12 + lA, 1, 2); P(x, pants, 9, 12 + lB, 2, 3); P(x, pD, 10, 12 + lB, 1, 2);
-      P(x, shoe, 5, 14 + lA, 2, 1); P(x, shoe, 9, 14 + lB, 2, 1); P(x, shade(shoe, 0.3), 5, 14 + lA); P(x, shade(shoe, 0.3), 9, 14 + lB);
-      // 몸통
-      P(x, shirt, 4, 8 + by, 8, 4); P(x, sD, 10, 8 + by, 2, 4); P(x, sD, 4, 11 + by, 8, 1); P(x, sL, 5, 8 + by, 3, 1); if (dir === 0) P(x, skD, 7, 8 + by, 2, 1);
-      if (ex.apron) { P(x, ex.apron, 5, 9 + by, 6, 4); P(x, shade(ex.apron, -0.25), 9, 9 + by, 2, 4); }
-      P(x, ex.belt || pD, 4, 11 + by, 8, 1); if (ex.belt) P(x, '#ffd23a', 7, 11 + by);
-      // 팔
-      P(x, shirt, 3, 8 + by, 1, 2); P(x, sD, 12, 8 + by, 1, 2); P(x, skin, 3, 10 + by + Math.max(0, swing), 1, 2 - Math.max(0, swing)); P(x, skD, 12, 10 + by + Math.max(0, -swing), 1, 2 - Math.max(0, -swing));
-      // 머리
-      P(x, skin, 4, 2 + by, 8, 6); P(x, skD, 11, 3 + by, 1, 4); P(x, skD, 5, 7 + by, 6, 1); x.clearRect(4, 7 + by, 1, 1); x.clearRect(11, 7 + by, 1, 1);
+      const lA = fr === 1 ? -2 : 0, lB = fr === 2 ? -2 : 0;
+      f(pants, 11, 25, 4, 4 + lA); f(pD, 13, 25, 2, 4 + lA); f(pL, 11, 25, 1, 3 + lA); f(pants, 17, 25, 4, 4 + lB); f(pD, 19, 25, 2, 4 + lB); f(pL, 17, 25, 1, 3 + lB);
+      f(shoe, 10, 29 + lA, 5, 2); f(shL, 10, 29 + lA, 2, 1); f(shade(shoe, -0.3), 10, 30 + lA, 5, 1); f(shoe, 17, 29 + lB, 5, 2); f(shL, 17, 29 + lB, 2, 1); f(shade(shoe, -0.3), 17, 30 + lB, 5, 1);
+      f(shirt, 10, B, 12, 8); f(sD, 18, B, 4, 8); f(sDD, 21, B + 1, 1, 6); f(sL, 11, B + 1, 2, 5); f(sD, 10, B + 7, 12, 1); f(sD, 14, B + 4, 1, 2); f(sD, 17, B + 3, 1, 2);
+      if (dir === 0) { f(skin, 14, B, 4, 1); f(skin, 15, B + 1, 2, 1); f(skD, 15, B + 2, 2, 1); }
+      if (ex.apron) { f(ex.apron, 11, B + 2, 10, 6); f(shade(ex.apron, -0.25), 18, B + 2, 3, 6); f(shade(ex.apron, 0.2), 12, B + 2, 2, 1); }
+      f(ex.belt || pD, 10, B + 6, 12, 1); if (ex.belt) f('#ffd23a', 15, B + 6, 2, 1);
+      const la = Math.max(0, sw) * 1, ra = Math.max(0, -sw) * 1;
+      f(shirt, 7, B + 1 + la, 3, 4); f(sL, 7, B + 1 + la, 1, 3); f(skin, 7, B + 5 + la, 3, 2); f(skD, 8, B + 6 + la, 2, 1);
+      f(sD, 22, B + 1 + ra, 3, 4); f(sDD, 24, B + 2 + ra, 1, 3); f(skD, 22, B + 5 + ra, 3, 2); f(skDD, 23, B + 6 + ra, 2, 1);
+      head(16); f(skD, 14, H0 + 15, 4, 1);
       if (dir === 0) {
-        P(x, eye, 6, 4 + by, 1, 2); P(x, eye, 9, 4 + by, 1, 2); P(x, '#ffffff', 6, 4 + by); P(x, '#ffffff', 9, 4 + by);
-        if (ex.blush) { P(x, '#f59a9a', 5, 6 + by); P(x, '#f59a9a', 10, 6 + by); }
-        if (ex.beard) { P(x, ex.beard, 5, 6 + by, 6, 3); P(x, shade(ex.beard, -0.2), 5, 8 + by, 6, 1); P(x, ex.beard, 6, 9 + by, 4, 1); P(x, skin, 7, 6 + by, 2, 1); }
-        P(x, hair, 4, 1 + by, 8, 2); P(x, hair, 3, 2 + by, 1, 3); P(x, hair, 12, 2 + by, 1, 3); P(x, hair, 4, 3 + by, 2, 1); P(x, hair, 9, 3 + by, 3, 1); P(x, hL, 5, 1 + by, 3, 1); P(x, hD, 11, 2 + by, 1, 2);
-        if (L.style === 1) { P(x, hair, 3, 2 + by, 1, 7); P(x, hair, 12, 2 + by, 1, 7); P(x, hD, 12, 5 + by, 1, 4); }
-        if (L.style === 2) { P(x, hair, 4, 0 + by, 1, 1); P(x, hair, 7, 0 + by, 1, 1); P(x, hair, 10, 0 + by, 1, 1); }
+        f(eye, 11, H0 + 9, 2, 3); f(iris, 11, H0 + 11, 2, 1); f('#ffffff', 11, H0 + 9, 1, 1);
+        f(eye, 19, H0 + 9, 2, 3); f(iris, 19, H0 + 11, 2, 1); f('#ffffff', 19, H0 + 9, 1, 1);
+        f(skDD, 15, H0 + 13, 2, 1); if (ex.blush) { f('#f59a9a', 9, H0 + 12, 2, 1); f('#f59a9a', 21, H0 + 12, 2, 1); }
+        if (ex.beard) { f(ex.beard, 9, H0 + 12, 14, 4); f(ex.beard, 11, H0 + 16, 10, 2); f(ex.beard, 13, H0 + 18, 6, 1); f(shade(ex.beard, -0.2), 18, H0 + 13, 4, 4); f(skDD, 14, H0 + 13, 4, 1); }
+        blob(x, 16 / K, (H0 + 4) / K, 8.8 / K, 5 / K, hair, { light: 0.3 });
+        for (const [bx, bw, bh] of [[8, 4, 3], [12, 3, 2], [15, 4, 3], [19, 3, 2], [21, 3, 3]]) { f(hair, bx, H0 + 7, bw, bh); f(hD, bx + bw - 1, H0 + 7, 1, bh); }
+        f(hair, 7, H0 + 5, 2, 7); f(hD, 23, H0 + 5, 2, 7); f(hL, 11, H0 + 1, 6, 1); f(hL, 10, H0 + 2, 2, 1); f(hL, 13, H0 + 3, 2, 1);
+        if (L.style === 1) { f(hair, 6, H0 + 6, 3, 13); f(hD, 23, H0 + 6, 3, 13); f(hL, 6, H0 + 7, 1, 8); }
+        if (L.style === 2) { f(hair, 9, H0 - 2, 2, 3); f(hair, 14, H0 - 3, 3, 4); f(hair, 19, H0 - 2, 2, 3); f(hL, 14, H0 - 3, 1, 2); }
+        if (L.style === 3) { f(hair, 5, H0 + 7, 3, 4); f(ex.ribbon || '#d83a4a', 5, H0 + 7, 3, 1); }
       } else {
-        P(x, hair, 4, 1 + by, 8, 6); P(x, hair, 3, 2 + by, 1, 4); P(x, hair, 12, 2 + by, 1, 4); P(x, hL, 5, 1 + by, 4, 1); P(x, hL, 6, 3 + by, 1, 2); P(x, hD, 10, 2 + by, 2, 5);
-        if (L.style === 1) P(x, hair, 4, 7 + by, 8, 2); if (L.style === 3) { P(x, hair, 7, 7 + by, 2, 3); P(x, ex.ribbon || '#d83a4a', 7, 7 + by, 2, 1); }
+        blob(x, 16 / K, (H0 + 7) / K, 8.6 / K, 7.8 / K, hair, { light: 0.3 });
+        f(hD, 12, H0 + 6, 1, 7); f(hD, 19, H0 + 5, 1, 8); f(hD, 15, H0 + 8, 1, 6); f(hL, 11, H0 + 2, 6, 1); f(hL, 13, H0 + 4, 1, 3);
+        if (L.style === 1) { f(hair, 8, H0 + 13, 16, 6); f(hD, 19, H0 + 13, 5, 6); }
+        if (L.style === 3) { f(hair, 14, H0 + 13, 4, 7); f(hD, 16, H0 + 13, 2, 7); f(ex.ribbon || '#d83a4a', 13, H0 + 13, 6, 2); }
+        if (L.style === 2) { f(hair, 10, H0 - 1, 3, 2); f(hair, 19, H0 - 1, 3, 2); }
       }
     } else {
-      const fA = fr === 1 ? 2 : fr === 2 ? -1 : 0, fB = -fA;
-      P(x, pD, 7 + fB, 12, 2, 3); P(x, shade(shoe, -0.2), 7 + fB, 14, 3, 1);
-      P(x, pants, 7 + fA, 12, 2, 3); P(x, shoe, 7 + fA, 14, 3, 1); P(x, shade(shoe, 0.3), 9 + fA, 14);
-      P(x, shirt, 5, 8 + by, 6, 4); P(x, sD, 5, 8 + by, 2, 4); P(x, sL, 8, 8 + by, 2, 1); P(x, sD, 5, 11 + by, 6, 1);
-      if (ex.apron) P(x, ex.apron, 9, 9 + by, 2, 4); P(x, ex.belt || pD, 5, 11 + by, 6, 1);
-      P(x, skin, 5, 2 + by, 7, 6); P(x, skin, 12, 4 + by, 1, 2); P(x, skD, 5, 6 + by, 3, 2); x.clearRect(11, 7 + by, 1, 1);
-      P(x, eye, 10, 4 + by, 1, 2); P(x, '#ffffff', 10, 4 + by);
-      if (ex.beard) { P(x, ex.beard, 8, 6 + by, 4, 3); P(x, ex.beard, 9, 9 + by, 2, 1); }
-      P(x, hair, 5, 1 + by, 7, 2); P(x, hair, 4, 2 + by, 4, 4); P(x, hair, 11, 2 + by, 1, 1); P(x, hL, 6, 1 + by, 3, 1); P(x, hD, 4, 4 + by, 2, 2);
-      if (L.style === 1) { P(x, hair, 3, 2 + by, 2, 7); P(x, hD, 3, 6 + by, 1, 3); } if (L.style === 2) { P(x, hair, 6, 0 + by); P(x, hair, 9, 0 + by); } if (L.style === 3) { P(x, hair, 2, 4 + by, 2, 3); P(x, ex.ribbon || '#d83a4a', 3, 4 + by); }
-      P(x, sD, 7 + swing, 9 + by, 2, 2); P(x, skin, 7 + swing, 11 + by, 2, 1);
+      const fA = fr === 1 ? 4 : fr === 2 ? -3 : 0, bA = -fA;
+      f(pD, 13 + bA, 25, 4, 4); f(shade(shoe, -0.2), 13 + bA, 29, 6, 2);
+      f(pants, 14 + fA, 25, 4, 4); f(pL, 14 + fA, 25, 1, 3); f(shoe, 14 + fA, 29, 6, 2); f(shL, 17 + fA, 29, 2, 1);
+      f(shirt, 11, B, 10, 8); f(sD, 11, B, 3, 8); f(sL, 17, B + 1, 2, 4); f(sD, 11, B + 7, 10, 1);
+      if (ex.apron) { f(ex.apron, 17, B + 2, 4, 6); } f(ex.belt || pD, 11, B + 6, 10, 1);
+      head(16.5);
+      f(eye, 20, H0 + 9, 2, 3); f('#ffffff', 20, H0 + 9, 1, 1); f(iris, 20, H0 + 11, 2, 1); f(skin, 24, H0 + 10, 1, 3); f(skD, 24, H0 + 12, 1, 1); f(skDD, 21, H0 + 13, 2, 1); f(skD, 13, H0 + 9, 2, 3); f(skDD, 14, H0 + 10, 1, 1);
+      if (ex.beard) { f(ex.beard, 16, H0 + 12, 8, 4); f(ex.beard, 18, H0 + 16, 5, 2); }
+      blob(x, 15.5 / K, (H0 + 4) / K, 8.6 / K, 4.8 / K, hair, { light: 0.3 });
+      f(hair, 8, H0 + 4, 7, 8); f(hD, 8, H0 + 8, 3, 4); f(hair, 18, H0 + 6, 6, 2); f(hair, 21, H0 + 8, 2, 1); f(hL, 12, H0 + 1, 6, 1); f(hL, 10, H0 + 3, 2, 2);
+      if (L.style === 1) { f(hair, 6, H0 + 5, 4, 14); f(hD, 6, H0 + 10, 2, 9); }
+      if (L.style === 2) { f(hair, 11, H0 - 2, 2, 3); f(hair, 16, H0 - 3, 3, 4); }
+      if (L.style === 3) { f(hair, 3, H0 + 7, 5, 4); f(hD, 3, H0 + 9, 3, 2); f(ex.ribbon || '#d83a4a', 7, H0 + 7, 2, 3); }
+      f(sD, 14 + sw * 2, B + 1, 3, 5); f(shirt, 14 + sw * 2, B + 1, 2, 4); f(skin, 14 + sw * 2, B + 6, 3, 2); f(skD, 15 + sw * 2, B + 7, 2, 1);
     }
-    if (ex.hat) { const h = ex.hat; if (!side) { P(x, h, 3, 1 + by, 10, 2); P(x, h, 5, 0 + by, 6, 1); P(x, shade(h, 0.25), 4, 1 + by, 8, 1); P(x, shade(h, -0.3), 3, 2 + by, 10, 1); } else { P(x, h, 3, 1 + by, 10, 2); P(x, h, 5, 0 + by, 6, 1); P(x, shade(h, 0.25), 5, 0 + by, 3, 1); } }
-    if (ex.wizard) { const h = ex.wizard; P(x, h, 3, 1 + by, 10, 2); P(x, h, 5, 0 + by, 6, 1); P(x, shade(h, 0.25), 6, 0 + by, 2, 1); P(x, '#ffe14a', 7, 1 + by, 2, 1); }
-    if (ex.helmet) { const h = ex.helmet; if (!side) { P(x, h, 4, 0 + by, 8, 3); P(x, shade(h, 0.35), 5, 0 + by, 3, 1); P(x, h, 3, 2 + by, 1, 3); P(x, h, 12, 2 + by, 1, 3); P(x, shade(h, -0.3), 4, 3 + by, 8, 1); } else { P(x, h, 4, 0 + by, 8, 3); P(x, h, 4, 3 + by, 3, 3); P(x, shade(h, 0.35), 6, 0 + by, 3, 1); } }
-    if (ex.crown) { P(x, '#ffd23a', 5, 0 + by, 6, 2); P(x, '#fff080', 5, 0 + by); P(x, '#fff080', 8, 0 + by); P(x, '#ff5a7a', 7, 1 + by, 2, 1); }
-    if (ex.dress) { P(x, ex.dress, 3, 11, 10, 3); P(x, shade(ex.dress, 0.22), 3, 11, 10, 1); P(x, shade(ex.dress, -0.25), 10, 11, 3, 3); }
-    if (ex.horns) { P(x, '#f0e0c8', 4, 0 + by); P(x, '#f0e0c8', 11, 0 + by); P(x, '#f0e0c8', 3, 1 + by); P(x, '#f0e0c8', 12, 1 + by); }
-    if (ex.ears) { P(x, L.skin, 2, 4 + by, 2, 1); P(x, L.skin, 12, 4 + by, 2, 1); P(x, L.skin, 1, 3 + by); P(x, L.skin, 14, 3 + by); }
-    if (ex.ribs && !side) { for (let k = 0; k < 3; k++) P(x, '#6a6658', 5, 8 + by + k, 6, 1); P(x, '#d8d4c8', 7, 8 + by, 2, 3); }
+    if (ex.hat) { const h = ex.hat; f(h, 5, H0 + 3, 22, 2); f(shade(h, -0.3), 5, H0 + 4, 22, 1); f(h, 9, H0 - 3, 14, 7); f(shade(h, 0.25), 10, H0 - 3, 5, 1); f(shade(h, -0.25), 19, H0 - 2, 4, 5); f(shade(h, -0.45), 9, H0 + 2, 14, 1); }
+    if (ex.wizard) { const h = ex.wizard; f(h, 4, H0 + 3, 24, 2); f(shade(h, -0.35), 4, H0 + 4, 24, 1); for (let i = 0; i < 10; i++) { const w = 14 - i * 1.3; f(i % 3 === 0 ? shade(h, 0.15) : h, 16 - w / 2 + i * 0.4, H0 + 2 - i, Math.max(1, w), 1); } f(shade(h, -0.3), 18, H0 - 4, 3, 6); f('#ffe14a', 14, H0 - 1, 3, 2); f('#fff8b0', 15, H0 - 1, 1, 1); }
+    if (ex.helmet) { const h = ex.helmet; blob(x, 16 / K, (H0 + 5) / K, 9 / K, 6.4 / K, h, { spec: 1, light: 0.35 }); f(h, 7, H0 + 5, 3, 7); f(shade(h, -0.3), 22, H0 + 5, 3, 7); if (!side && dir === 0) f(shade(h, -0.55), 9, H0 + 8, 14, 1); f(shade(h, 0.4), 15, H0 - 1, 2, 3); }
+    if (ex.crown) { f('#ffd23a', 10, H0 - 1, 12, 3); f('#ffd23a', 10, H0 - 3, 2, 2); f('#ffd23a', 15, H0 - 4, 2, 3); f('#ffd23a', 20, H0 - 3, 2, 2); f('#fff080', 10, H0 - 1, 12, 1); f('#c89a1a', 10, H0 + 1, 12, 1); f('#ff5a7a', 15, H0, 2, 1); f('#5ad8ff', 11, H0, 1, 1); f('#5ad8ff', 20, H0, 1, 1); }
+    if (ex.dress) { const d = ex.dress; f(d, 8, B + 5, 16, 6); f(shade(d, 0.22), 8, B + 5, 16, 1); f(shade(d, -0.25), 19, B + 6, 5, 5); for (let k = 0; k < 4; k++) f(shade(d, -0.15), 10 + k * 4, B + 7, 1, 4); }
+    if (ex.horns) { f('#e8d8c0', 8, H0 - 2, 3, 4); f('#e8d8c0', 21, H0 - 2, 3, 4); f('#fff8e8', 8, H0 - 2, 1, 2); f('#c8b898', 10, H0, 1, 2); f('#e8d8c0', 7, H0 - 4, 2, 2); f('#e8d8c0', 23, H0 - 4, 2, 2); }
+    if (ex.ears) { const sk = L.skin; f(sk, 3, H0 + 8, 5, 2); f(sk, 1, H0 + 7, 2, 1); f(shade(sk, -0.25), 4, H0 + 9, 3, 1); f(sk, 24, H0 + 8, 5, 2); f(sk, 29, H0 + 7, 2, 1); f(shade(sk, -0.25), 25, H0 + 9, 3, 1); }
+    if (ex.ribs && !side) { for (let k = 0; k < 3; k++) f('#6a6658', 11, B + 1 + k * 2, 10, 1); f('#f0ece0', 15, B, 2, 6); f('#1a1a1a', 11, H0 + 9, 3, 3); f('#1a1a1a', 18, H0 + 9, 3, 3); f('#ff4a3a', 12, H0 + 10, 1, 1); f('#ff4a3a', 19, H0 + 10, 1, 1); }
+    lit(c, 0.12, 0.03);
     if (dir === 1) return outline(flip(c));
     return outline(c);
   }
@@ -257,7 +289,7 @@ const ART = (() => {
 
   // =============== 몬스터 ===============
   function makeMon(id, fr) {
-    let c, x; const S = (w, h) => { [c, x] = cv(w, h); }; S(16, 16); const b = fr ? 1 : 0;
+    let c, x; const S = (w, h) => { [c, x] = kcv(w, h); }; S(16, 16); const b = fr ? 1 : 0;
     switch (id) {
       case 'slime': { const sq = fr ? 0.7 : 0; blob(x, 8, 11.2 + sq * 0.5, 7 + sq, 4.8 - sq, '#3cbf58', { spec: 1, light: 0.3 }); disc(x, 'rgba(255,255,255,0.18)', 6, 12, 2, 1); P(x, '#2a9a48', 5, 13 + b, 1, 1); P(x, '#2a9a48', 10, 14, 1, 1);
         P(x, '#1a2a1e', 6, 10 + b, 1, 2); P(x, '#1a2a1e', 10, 10 + b, 1, 2); P(x, '#ffffff', 6, 10 + b); P(x, '#ffffff', 10, 10 + b); P(x, '#1a5a2a', 8, 12 + b, 1, 1); break; }
@@ -285,14 +317,14 @@ const ART = (() => {
       case 'snake': { const w = fr ? 1 : -1; for (let k = 0; k < 6; k++) blob(x, 3 + k * 2, 12 + (k % 2 ? w : -w) * 0.8, 1.9, 1.7, k % 2 ? '#4a9a3a' : '#5ab84a'); blob(x, 13, 8, 2.7, 2.3, '#5ab84a', { spec: 1 }); P(x, '#ffde3a', 14, 7); P(x, '#1a1a24', 14, 7); P(x, '#ff4a5a', 15, 9, 1, 1); P(x, '#ffe8a0', 12, 10, 2, 1); break; }
       default: P(x, '#ff00ff', 4, 4, 8, 8);
     }
-    return outline(c);
+    if (id !== 'ghost') lit(c, 0.16, 0.05); return outline(c);
   }
   const monCache = {};
   function mon(id, fr) { const k = id + fr; return monCache[k] || (monCache[k] = makeMon(id, fr)); }
 
   // =============== 아이템 아이콘 ===============
   function makeItem(id) {
-    const [c, x] = cv(16, 16);
+    const [c, x] = kcv(16, 16);
     const blade = (col, hi, len = 9) => { for (let i = 0; i < len; i++) { P(x, col, 4 + i, 11 - i, 2, 2); P(x, hi, 5 + i, 11 - i, 1, 1); P(x, shade(col, -0.3), 5 + i, 12 - i); } };
     switch (id) {
       case 'sword_wood': blade('#b8844f', '#d6a46a'); P(x, '#7a4f2a', 2, 10, 5, 2); P(x, '#7a4f2a', 3, 9, 2, 5); P(x, '#5a3a1c', 1, 13, 2, 2); break;
@@ -338,7 +370,7 @@ const ART = (() => {
       case 'flagitem': P(x, '#5a5f66', 3, 1, 2, 14); P(x, '#c23a4a', 5, 2, 8, 6); P(x, '#ffd23a', 7, 4, 3, 2); break;
       default: P(x, '#ff00ff', 4, 4, 8, 8);
     }
-    return outline(c);
+    lit(c, 0.2, 0.03); return outline(c);
   }
   const itemCache = {};
   function item(id) { return itemCache[id] || (itemCache[id] = makeItem(id)); }
@@ -371,11 +403,11 @@ const ART = (() => {
 
   function sheet(kind, ids) {
     const cols = 8, cw = kind === 'obj' ? 32 : kind === 'mon' ? 32 : 16, ch = kind === 'obj' ? 40 : kind === 'mon' ? 32 : 16, pad = 2; const rows = Math.ceil(ids.length / cols);
-    const [c, x] = cv(cols * (cw + pad) + pad, rows * (ch + pad) + pad);
+    const [c, x] = kcv(cols * (cw + pad) + pad, rows * (ch + pad) + pad);
     ids.forEach((id, i) => { const cx = pad + (i % cols) * (cw + pad), cy = pad + Math.floor(i / cols) * (ch + pad);
       const im = kind === 'tile' ? tile(id, 0, 0) : kind === 'obj' ? obj(id, 0) : kind === 'mon' ? mon(id, 0) : kind === 'npc' ? human(NPC_LOOKS[id][0], 0, 0, NPC_LOOKS[id][1]) : item(id);
-      x.drawImage(im, cx + Math.floor((cw - im.width) / 2), cy + (ch - im.height)); });
+      x.drawImage(im, cx + Math.floor((cw - im.width / K) / 2), cy + (ch - im.height / K), im.width / K, im.height / K); });
     return c;
   }
-  return { cv, hashi, shade, mix, outline, flip, tile, edge, PRI, DIRS, obj, human, mon, item, src, TALL, SHADOW, TILE_FRAMES, OBJ_FRAMES, NPC_LOOKS, LISTS, sheet, setBuiltins, disc, P, line, blob, VARS };
+  return { K, cv, kcv, lit, Q, hashi, shade, mix, outline, flip, tile, edge, PRI, DIRS, obj, human, mon, item, src, TALL, SHADOW, TILE_FRAMES, OBJ_FRAMES, NPC_LOOKS, LISTS, sheet, setBuiltins, disc, P, line, blob, VARS };
 })();

@@ -20,15 +20,23 @@
   $('#admPwBtn').onclick = tryLogin; $('#admPw').addEventListener('keydown', e => { if (e.key === 'Enter') tryLogin(); });
   S.on('adminRes', r => { if (r.ok) { $('#adminLoginWin').classList.remove('show'); $('#admPw').value = ''; G.toast('👑 운영자 모드 활성화! 이제 월드를 만들 수 있어요', '#ffd45a'); setTimeout(() => { open = true; $('#admin').classList.add('show'); renderTab(); }, 100); } else $('#admPwErr').textContent = r.msg; });
   S.on('created', c => { G.toast('✅ 저장됨'); });
-  G.onDefs = k => { if (!open) return; const rel = { tile: ['tileDefs'], obj: ['objDefs', 'items'], mon: ['monDefs', 'items', 'spawns'], item: ['items'], skill: ['skills'], skin: ['skins'], craft: ['recipes', 'projects', 'claims', 'items'], npc: ['npcs', 'items', 'monDefs'], zone: ['spawns', 'zones', 'monDefs'], world: ['settings'], sheet: [] }[tab] || []; if (rel.includes(k) && G.renderList) G.renderList(); };
+  G.onDefs = k => { if (!open) return; const rel = { tile: ['tileDefs', 'tileOver'], obj: ['objDefs', 'items', 'objOver'], mon: ['monDefs', 'items', 'spawns'], item: ['items'], skill: ['skills'], skin: ['skins'], craft: ['recipes', 'projects', 'claims', 'items'], npc: ['npcs', 'items', 'monDefs'], zone: ['spawns', 'zones', 'monDefs'], world: ['settings'], sheet: [] }[tab] || []; if (rel.includes(k) && G.renderList) G.renderList(); };
   G.onMe = () => { };
 
   // ---------- 탭 ----------
   const TABS = [['tile', '🖌️ 타일'], ['obj', '🌲 오브젝트'], ['mon', '👾 몬스터'], ['item', '⚔️ 아이템'], ['skill', '✨ 스킬'], ['skin', '🧍 캐릭터'], ['craft', '🔨 제작·프로젝트'], ['npc', '🧙 NPC'], ['zone', '📍 스폰·구역'], ['world', '🌦️ 월드'], ['sheet', '💾 시트·백업']];
-  function renderTabs() { const t = $('#admTabs'); t.innerHTML = ''; for (const [k, n] of TABS) { const b = document.createElement('button'); b.textContent = n; if (k === tab) b.className = 'on'; b.onclick = () => { tab = k; setTool(null); renderTab(); }; t.appendChild(b); } const c = document.createElement('button'); c.textContent = '✕'; c.className = 'danger'; c.onclick = () => G.toggleAdmin(); t.appendChild(c); }
+  function renderTabs() { const t = $('#admTabs'); t.innerHTML = ''; for (const [k, n] of TABS) { const b = document.createElement('button'); b.textContent = n; if (k === tab) b.className = 'on'; b.onclick = () => { tab = k; setTool(null); renderTab(); }; t.appendChild(b); } const u = btn('↶', () => S.emit('adm', { op: 'undo' })); u.title = '되돌리기 (Ctrl+Z)'; const r2 = btn('↷', () => S.emit('adm', { op: 'redo' })); r2.title = '다시 실행 (Ctrl+Y)'; t.appendChild(u); t.appendChild(r2); t.appendChild(h(`<span id="admHist" class="small" style="align-self:center">↶${hist.u} ↷${hist.r}</span>`)); const c = document.createElement('button'); c.textContent = '✕'; c.className = 'danger'; c.onclick = () => G.toggleAdmin(); t.appendChild(c); }
   function renderTab() { renderTabs(); G.renderList = null; const b = $('#admBody'); b.innerHTML = ''; ({ tile: tabTile, obj: tabObj, mon: tabMon, item: tabItem, skill: tabSkill, skin: tabSkin, craft: tabCraft, npc: tabNpc, zone: tabZone, world: tabWorld, sheet: tabSheet })[tab](b); }
   function setTool(t, desc) { G.tool = t; drag = null; $('#admTool').textContent = t ? '🔧 ' + (desc || t.type) + '  (Esc: 취소)' : '도구 없음 — 맵 클릭은 공격'; $('#c').style.cursor = t ? 'cell' : 'crosshair'; }
   G.cancelTool = () => setTool(null);
+  let hist = { u: 0, r: 0 };
+  S.on('history', x => { hist = x; const el = $('#admHist'); if (el) el.textContent = `↶${x.u} ↷${x.r}`; });
+  addEventListener('keydown', e => {
+    if (!G.me || !G.me.admin) return; const a = document.activeElement; if (a && (a.tagName === 'INPUT' || a.tagName === 'TEXTAREA' || a.tagName === 'SELECT')) return;
+    if (!(e.ctrlKey || e.metaKey)) return; const k = e.key.toLowerCase();
+    if (k === 'z' && !e.shiftKey) { e.preventDefault(); S.emit('adm', { op: 'undo' }); }
+    else if (k === 'y' || (k === 'z' && e.shiftKey)) { e.preventDefault(); S.emit('adm', { op: 'redo' }); }
+  });
   const h = (html) => { const d = document.createElement('div'); d.innerHTML = html; return d.firstElementChild; };
   const btn = (txt, fn, cls) => { const b = document.createElement('button'); b.textContent = txt; b.onclick = fn; if (cls) b.className = cls; return b; };
   const opt = (v, t, sel) => `<option value="${esc(v)}"${sel ? ' selected' : ''}>${esc(t)}</option>`;
@@ -122,11 +130,11 @@
   // ---------- 팔레트 ----------
   function palette(items, sel, onSel, onDel) {
     const p = h('<div class="pal"></div>');
-    for (const it of items) { const d = h(`<div class="pi${it.id === sel ? ' sel' : ''}${it.tall ? ' tall' : ''}" title="${esc(it.n)}${it.custom ? ' (우클릭: 삭제)' : ''}"></div>`); d.appendChild(it.canvas()); d.onclick = () => { p.querySelectorAll('.pi').forEach(x => x.classList.remove('sel')); d.classList.add('sel'); onSel(it.id); }; if (it.custom && onDel) d.oncontextmenu = e => { e.preventDefault(); onDel(it.id); }; p.appendChild(d); }
+    for (const it of items) { const d = h(`<div class="pi${it.id === sel ? ' sel' : ''}${it.tall ? ' tall' : ''}" title="${esc(it.n)}${it.custom ? ' (우클릭: 삭제)' : ''}"></div>`); d.appendChild(it.canvas()); d.onclick = () => { p.querySelectorAll('.pi').forEach(x => x.classList.remove('sel')); d.classList.add('sel'); onSel(it.id); }; if (onDel) d.oncontextmenu = e => { e.preventDefault(); onDel(it.id, it.custom); }; p.appendChild(d); }
     return p;
   }
-  const tileCanvas = id => { if (G.BT[id]) { const c = ART.tile(id, 0, 0); const [n, x] = ART.cv(16, 16); x.drawImage(c, 0, 0); return n; } return G.iconCanvas(defs.tileDefs[id] ? defs.tileDefs[id].img : '', 32); };
-  const objCanvas = id => { if (G.BO[id]) { const c = ART.obj(id, 0); const [n, x] = ART.cv(c.width, c.height); x.drawImage(c, 0, 0); return n; } return G.iconCanvas(defs.objDefs[id] ? defs.objDefs[id].img : '', 32); };
+  const tileCanvas = id => { const ov = (defs.tileOver || {})[id]; if (ov && ov.img) return G.iconCanvas(ov.img, 32); if (G.BT[id]) { const c = ART.tile(id, 0, 0); const [n, x] = ART.cv(c.width, c.height); x.drawImage(c, 0, 0); return n; } return G.iconCanvas(defs.tileDefs[id] ? defs.tileDefs[id].img : '', 32); };
+  const objCanvas = id => { const ov = (defs.objOver || {})[id]; if (ov && ov.img) return G.iconCanvas(ov.img, 32); if (G.BO[id]) { const c = ART.obj(id, 0); const [n, x] = ART.cv(c.width, c.height); x.drawImage(c, 0, 0); return n; } return G.iconCanvas(defs.objDefs[id] ? defs.objDefs[id].img : '', 32); };
 
   function brushRow(b) {
     const r = h('<div class="row"></div>'); r.appendChild(h('<label>붓 크기</label>'));
@@ -141,16 +149,24 @@
     for (const [m, n] of [['brush', '붓'], ['rect', '사각형'], ['fill', '채우기'], ['pick', '스포이드']]) r.appendChild(btn(n, () => { mode = m; pickTileTool(); renderTab(); }, mode === m ? 'on' : ''));
     b.appendChild(r); brushRow(b);
     const pw = h('<div></div>'); b.appendChild(pw);
-    b.appendChild(h('<div class="small">왼쪽 클릭: 칠하기 · 커스텀 타일 우클릭: 삭제 · 스포이드: 맵에서 타일 복사</div>'));
-    b.appendChild(h('<h4>✨ 새 타일 만들기</h4>'));
-    const f = h(`<div class="form"><div class="row"><label>이름</label><input type="text" class="n" placeholder="예: 무지개 길"></div><div class="pk"></div>
+    b.appendChild(h('<div class="small">왼쪽 클릭: 고르기 · 우클릭: 수정하기 (기본 타일 포함) · 스포이드: 맵에서 복사</div>'));
+    b.appendChild(h('<h4>✨ 타일 만들기 / 수정 (기본 타일도 수정 가능)</h4>'));
+    const f = h(`<div class="form"><div class="row"><b class="who small" style="color:var(--acc2)">새 타일</b></div><div class="row"><label>이름</label><input type="text" class="n" placeholder="예: 무지개 길"></div><div class="pk"></div>
       <div class="row"><label><input type="checkbox" class="solid"> 못 지나감</label><label><input type="checkbox" class="slow"> 느려짐</label><label><input type="checkbox" class="light"> 빛남</label></div>
-      <div class="row"><label>밟으면 피해</label><input type="number" class="dmg" value="0"><label>회복</label><input type="number" class="heal" value="0"></div></div>`);
-    const pk = imgPicker('tile', '', 16); f.querySelector('.pk').appendChild(pk.el);
-    const tae = animEditor(['idle'], null, 16); f.appendChild(animBox('움직이는 타일 (물결·용암처럼 프레임 반복, 선택)', tae));
-    f.appendChild(btn('타일 만들기', () => { if (!pk.value && !tae.value.idle) return G.toast('이미지나 프레임을 올려 주세요'); S.emit('adm', { op: 'tileDef', def: { anims: tae.value, n: f.querySelector('.n').value, img: pk.value, solid: f.querySelector('.solid').checked, slow: f.querySelector('.slow').checked, light: f.querySelector('.light').checked, dmg: f.querySelector('.dmg').value, heal: f.querySelector('.heal').value } }); }));
-    b.appendChild(f);
-    G.renderList = () => { pw.innerHTML = ''; const items = Object.keys(G.BT).map(id => ({ id, n: G.BT[id].n, canvas: () => tileCanvas(id) })).concat(Object.values(defs.tileDefs).map(d => ({ id: d.id, n: d.n, custom: 1, canvas: () => tileCanvas(d.id) }))); pw.appendChild(palette(items, selTile, id => { selTile = id; if (mode === 'pick') mode = 'brush'; pickTileTool(); }, id => { if (confirm('이 타일을 삭제할까요? (맵의 해당 타일은 풀밭이 돼요)')) S.emit('adm', { op: 'del', k: 'tileDefs', id }); })); };
+      <div class="row"><label>밟으면 피해</label><input type="number" class="dmg" value="0"><label>회복</label><input type="number" class="heal" value="0"></div><div class="an"></div><div class="btns row"></div></div>`);
+    const pk = imgPicker('tile', '', 16); f.querySelector('.pk').appendChild(pk.el); let tae = null, editT = null;
+    const q = c => f.querySelector('.' + c);
+    const loadT = id => { editT = id; const base = G.BT[id], cu = defs.tileDefs[id], ov = (defs.tileOver || {})[id]; const d = base ? Object.assign({}, base, ov || {}) : cu || {};
+      q('who').textContent = !id ? '새 타일' : base ? `기본 타일 [${base.n}] 수정 중 — 그림을 안 올리면 기본 그림 유지` : `내 타일 [${cu.n}] 수정 중`;
+      q('n').value = id ? d.n || '' : ''; pk.value = id ? (base ? (ov && ov.img) || '' : cu.img) : ''; for (const k of ['solid', 'slow', 'light']) q(k).checked = !!+d[k]; q('dmg').value = d.dmg || 0; q('heal').value = d.heal || 0;
+      q('an').innerHTML = ''; tae = animEditor(['idle'], d.anims, 16); q('an').appendChild(animBox('움직이는 타일 (프레임 반복, 선택)', tae, d.anims && d.anims.idle));
+      const bt = q('btns'); bt.innerHTML = ''; bt.appendChild(btn(id ? '💾 저장' : '✨ 타일 만들기', saveT)); bt.appendChild(btn('새로 쓰기', () => loadT(null)));
+      if (base && ov) bt.appendChild(btn('↩️ 기본으로', () => S.emit('adm', { op: 'tileOver', id, reset: 1 }))); if (cu) bt.appendChild(btn('🗑️ 삭제', () => { if (confirm('삭제할까요? (맵의 해당 타일은 풀밭이 돼요)')) { S.emit('adm', { op: 'del', k: 'tileDefs', id }); loadT(null); } }, 'danger')); };
+    const saveT = () => { const def = { anims: tae ? tae.value : {}, n: q('n').value, img: pk.value, solid: q('solid').checked, slow: q('slow').checked, light: q('light').checked, dmg: q('dmg').value, heal: q('heal').value };
+      if (editT && G.BT[editT]) return S.emit('adm', { op: 'tileOver', id: editT, def }); if (!def.img && !(def.anims && def.anims.idle)) return G.toast('이미지나 프레임을 올려 주세요'); if (editT) def.id = editT; S.emit('adm', { op: 'tileDef', def }); };
+    b.appendChild(f); loadT(null);
+    const eb = h('<div class="row"></div>'); eb.appendChild(btn('✏️ 선택한 타일 수정하기', () => loadT(selTile))); b.insertBefore(eb, f);
+    G.renderList = () => { pw.innerHTML = ''; const items = Object.keys(G.BT).map(id => ({ id, n: G.BT[id].n, canvas: () => tileCanvas(id) })).concat(Object.values(defs.tileDefs).map(d => ({ id: d.id, n: d.n, custom: 1, canvas: () => tileCanvas(d.id) }))); pw.appendChild(palette(items, selTile, id => { selTile = id; if (mode === 'pick') mode = 'brush'; pickTileTool(); }, id => { selTile = id; loadT(id); f.scrollIntoView({ behavior: 'smooth' }); })); };
     G.renderList(); pickTileTool();
   }
   function pickTileTool() { const nm = (G.BT[selTile] || defs.tileDefs[selTile] || {}).n; setTool({ type: 'tile' }, mode === 'pick' ? '스포이드: 맵을 클릭해 타일/오브젝트 복사' : `바닥 칠하기 [${nm}] · ${{ brush: '붓', rect: '사각형(드래그)', fill: '채우기' }[mode]}`); }
@@ -164,7 +180,7 @@
     r.appendChild(btn('🪧 표지판 글쓰기', () => setTool({ type: 'sign' }, '표지판: 클릭해서 글 쓰기 (이미 있는 표지판은 수정)')));
     b.appendChild(r); brushRow(b);
     const pw = h('<div></div>'); b.appendChild(pw);
-    b.appendChild(h('<div class="small">클릭/드래그로 배치 · 우클릭: 그 칸 지우기 · 커스텀 우클릭(팔레트): 삭제</div>'));
+    b.appendChild(h('<div class="small">맵: 클릭/드래그 배치 · 우클릭 지우기 · 팔레트 우클릭: 수정하기 (기본 오브젝트 드롭템도!)</div>'));
     b.appendChild(h('<h4>📦 보물상자 설치</h4>'));
     const cf = h(`<div class="form"><div class="row"><label>아이템</label><select class="ci">${itemOpts('', '(선택)')}</select><input type="number" class="cn" value="1" min="1" style="width:50px"><button class="ca">추가</button></div><div class="cl small"></div>
       <div class="row"><label>골드</label><input type="number" class="cg" value="${chestCfg.gold}"><label>필요 열쇠</label><select class="ck">${itemOpts(chestCfg.key, '(필요 없음)')}</select></div></div>`);
@@ -175,17 +191,31 @@
     b.appendChild(h('<h4>🌀 포탈 연결</h4>'));
     const pf = h(`<div class="form"><label><input type="checkbox" class="tw" ${portalTwoWay ? 'checked' : ''}> 양방향 (도착지에도 돌아오는 포탈)</label><div class="small">① 포탈 놓을 곳 클릭 → ② 도착할 곳 클릭 (미니맵 보고 멀리 가서 찍어도 돼요)</div></div>`);
     pf.querySelector('.tw').onchange = e => portalTwoWay = e.target.checked; pf.appendChild(btn('🌀 포탈 만들기', () => setTool({ type: 'portal', step: 0 }, '포탈 ①: 입구를 클릭'))); b.appendChild(pf);
-    b.appendChild(h('<h4>✨ 새 오브젝트 만들기</h4>'));
-    const f = h(`<div class="form"><div class="row"><label>이름</label><input type="text" class="n" placeholder="예: 거대 버섯집"></div><div class="pk"></div>
+    b.appendChild(h('<h4>✨ 오브젝트 만들기 / 수정 (기본 오브젝트도 수정 가능)</h4>'));
+    const f = h(`<div class="form"><div class="row"><b class="who small" style="color:var(--acc2)">새 오브젝트</b></div><div class="row"><label>이름</label><input type="text" class="n" placeholder="예: 거대 버섯집"></div><div class="pk"></div>
       <div class="row"><label><input type="checkbox" class="solid" checked> 못 지나감</label><label>빛</label><select class="light">${opt(0, '없음')}${opt(1, '약하게')}${opt(2, '보통')}${opt(3, '강하게')}</select></div>
-      <div class="row"><label>기능</label><select class="kind">${opt('', '장식')}${opt('chest', '보물상자')}${opt('heal', '근처 회복')}${opt('portal', '포탈')}${opt('storage', '보관함')}${opt('bed', '침대(부활)')}${opt('stall', '노점')}${opt('board', '프로젝트 게시판')}${opt('monument', '연대기 비석')}${opt('station', '제작대')}</select><label>크기</label><input type="number" class="sc" value="1" step="0.5" min="0.5" max="4"></div>
-      <div class="small">⛏️ 채집 (때리면 아이템을 주고 사라졌다가 다시 생겨요)</div><div class="row"><select class="hi" style="flex:1">${itemOpts('', '(채집 안 됨)')}</select><input type="number" class="hmin" value="1" style="width:40px">~<input type="number" class="hmax" value="2" style="width:40px"></div>
-      <div class="row"><label>타격 수</label><input type="number" class="hh" value="3" style="width:45px"><label>재생(초)</label><input type="number" class="hr" value="300" style="width:60px"></div></div>`);
-    const pk = imgPicker('obj', '', 32); f.querySelector('.pk').appendChild(pk.el);
-    const oae = animEditor(['idle'], null, 32); f.appendChild(animBox('움직이는 오브젝트 (깃발·불꽃 등, 선택)', oae));
-    f.appendChild(btn('오브젝트 만들기', () => { if (!pk.value && !oae.value.idle) return G.toast('이미지나 프레임을 올려 주세요'); S.emit('adm', { op: 'objDef', def: { anims: oae.value, n: f.querySelector('.n').value, img: pk.value, solid: f.querySelector('.solid').checked, light: f.querySelector('.light').value, kind: f.querySelector('.kind').value, scale: f.querySelector('.sc').value, hItem: f.querySelector('.hi').value, hMin: f.querySelector('.hmin').value, hMax: f.querySelector('.hmax').value, hHits: f.querySelector('.hh').value, hRegrow: f.querySelector('.hr').value } }); }));
-    b.appendChild(f);
-    G.renderList = () => { pw.innerHTML = ''; const items = Object.keys(G.BO).map(id => ({ id, n: G.BO[id].n, tall: ART.TALL[id], canvas: () => objCanvas(id) })).concat(Object.values(defs.objDefs).map(d => ({ id: d.id, n: d.n, custom: 1, canvas: () => objCanvas(d.id) }))); pw.appendChild(palette(items, selObj, id => { selObj = id; setObjTool(); }, id => { if (confirm('이 오브젝트를 삭제할까요? (맵에 놓인 것도 사라져요)')) S.emit('adm', { op: 'del', k: 'objDefs', id }); })); };
+      <div class="row kindrow"><label>기능</label><select class="kind">${opt('', '장식')}${opt('chest', '보물상자')}${opt('heal', '근처 회복')}${opt('portal', '포탈')}${opt('storage', '보관함')}${opt('bed', '침대(부활)')}${opt('stall', '노점')}${opt('board', '프로젝트 게시판')}${opt('monument', '연대기 비석')}${opt('station', '제작대')}</select><label>크기</label><input type="number" class="sc" value="1" step="0.5" min="0.5" max="4"></div>
+      <div class="small" style="margin-top:6px">⛏️ 채집 드롭템 (때리면 주는 아이템 · 개수 · 확률%)</div><div class="drops"></div>
+      <div class="row"><label>타격 수</label><input type="number" class="hh" value="3" style="width:45px"><label>재생(초)</label><input type="number" class="hr" value="300" style="width:60px"></div>
+      <div class="row"><label>채집 후 남는 것</label><select class="to" style="flex:1"></select></div><div class="an"></div><div class="btns row"></div></div>`);
+    const pk = imgPicker('obj', '', 32); f.querySelector('.pk').appendChild(pk.el); let oae = null, editO = null;
+    const q = c => f.querySelector('.' + c); const dropsEl = q('drops');
+    const addDrop = (it = '', a = 1, b2 = 1, ch = 100) => { const r = h(`<div class="dropRow"><select class="di" style="flex:1">${itemOpts(it, '(아이템)')}</select><input type="number" class="d1" value="${a}" style="width:38px">~<input type="number" class="d2" value="${b2}" style="width:38px"><input type="number" class="dc" value="${ch}" style="width:46px">%<button>✕</button></div>`); r.querySelector('button').onclick = () => r.remove(); dropsEl.appendChild(r); };
+    const loadO = id => { editO = id; const base = G.BO[id], cu = defs.objDefs[id], ov = (defs.objOver || {})[id]; const d = base ? Object.assign({}, base, ov || {}) : cu || { solid: 1 };
+      q('who').textContent = !id ? '새 오브젝트' : base ? `기본 오브젝트 [${base.n}] 수정 중 — 그림을 안 올리면 기본 그림 유지` : `내 오브젝트 [${cu.n}] 수정 중`;
+      q('n').value = id ? d.n || '' : ''; pk.value = id ? (base ? (ov && ov.img) || '' : cu.img) : ''; q('solid').checked = !!+d.solid; q('light').value = +d.light || 0; q('sc').value = d.scale || 1; q('kind').value = d.kind || ''; q('kindrow').querySelector('select').disabled = !!base;
+      const hv = base ? (ov && ov.drops ? ov : (defs.harvest || {})[id]) : (cu && cu.drops && cu.drops.length ? cu : cu && cu.hItem ? { drops: [[cu.hItem, cu.hMin, cu.hMax, 1]], hits: cu.hHits, regrow: cu.hRegrow } : null);
+      dropsEl.innerHTML = ''; for (const dr of (hv && hv.drops) || []) addDrop(dr[0], dr[1], dr[2], Math.round((dr[3] == null ? 1 : dr[3]) * 100)); q('hh').value = (hv && hv.hits) || (cu && cu.hHits) || 3; q('hr').value = hv && hv.regrow != null ? hv.regrow : (cu ? cu.hRegrow || 0 : 300);
+      q('to').innerHTML = opt('', '(없어짐)') + Object.keys(G.BO).map(k => opt(k, G.BO[k].n, hv && hv.to === k)).join('') + Object.values(defs.objDefs).map(k => opt(k.id, k.n, (hv && hv.to === k.id) || (cu && cu.to === k.id))).join('');
+      q('an').innerHTML = ''; oae = animEditor(['idle'], d.anims, 32); q('an').appendChild(animBox('움직이는 오브젝트 (프레임 반복, 선택)', oae, d.anims && d.anims.idle));
+      const bt = q('btns'); bt.innerHTML = ''; bt.appendChild(btn(id ? '💾 저장' : '✨ 오브젝트 만들기', saveO)); bt.appendChild(btn('+ 드롭템', () => addDrop())); bt.appendChild(btn('새로 쓰기', () => loadO(null)));
+      if (base && ov) bt.appendChild(btn('↩️ 기본으로', () => S.emit('adm', { op: 'objOver', id, reset: 1 }))); if (cu) bt.appendChild(btn('🗑️ 삭제', () => { if (confirm('삭제할까요? (맵에 놓인 것도 사라져요)')) { S.emit('adm', { op: 'del', k: 'objDefs', id }); loadO(null); } }, 'danger')); };
+    const saveO = () => { const drops = [...dropsEl.children].map(r => [r.querySelector('.di').value, +r.querySelector('.d1').value, +r.querySelector('.d2').value, (+r.querySelector('.dc').value || 0) / 100]).filter(x => x[0]);
+      const def = { anims: oae ? oae.value : {}, n: q('n').value, img: pk.value, solid: q('solid').checked, light: q('light').value, kind: q('kind').value, scale: q('sc').value, drops, hits: q('hh').value, hHits: q('hh').value, regrow: q('hr').value, hRegrow: q('hr').value, to: q('to').value };
+      if (editO && G.BO[editO]) return S.emit('adm', { op: 'objOver', id: editO, def }); if (!def.img && !(def.anims && def.anims.idle)) return G.toast('이미지나 프레임을 올려 주세요'); if (editO) def.id = editO; S.emit('adm', { op: 'objDef', def }); };
+    b.appendChild(f); loadO(null);
+    const eb = h('<div class="row"></div>'); eb.appendChild(btn('✏️ 선택한 오브젝트 수정하기 (드롭템·그림·이름)', () => loadO(selObj))); b.insertBefore(eb, b.querySelector('h4:last-of-type'));
+    G.renderList = () => { pw.innerHTML = ''; const items = Object.keys(G.BO).map(id => ({ id, n: G.BO[id].n, tall: ART.TALL[id], canvas: () => objCanvas(id) })).concat(Object.values(defs.objDefs).map(d => ({ id: d.id, n: d.n, custom: 1, canvas: () => objCanvas(d.id) }))); pw.appendChild(palette(items, selObj, id => { selObj = id; setObjTool(); }, id => { selObj = id; loadO(id); f.scrollIntoView({ behavior: 'smooth' }); })); };
     G.renderList(); setObjTool();
   }
   function setObjTool() { setTool({ type: 'obj' }, `오브젝트 놓기 [${(G.BO[selObj] || defs.objDefs[selObj] || {}).n}]`); }

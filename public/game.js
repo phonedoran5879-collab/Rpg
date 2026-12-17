@@ -30,8 +30,8 @@ addEventListener('resize', resize); resize();
 cvs.addEventListener('wheel', e => { e.preventDefault(); SCALE = clamp(SCALE + (e.deltaY < 0 ? 1 : -1), 1, 6); resize(); }, { passive: false });
 
 // ---------------- 공용 판정 ----------------
-const tDef = id => BT[id] || defs.tileDefs[id] || BT.grass || {};
-const oDef = id => (id ? (BO[id] || defs.objDefs[id]) : null);
+const tDef = id => BT[id] ? ((defs.tileOver || {})[id] ? Object.assign({}, BT[id], defs.tileOver[id]) : BT[id]) : (defs.tileDefs[id] || BT.grass || {});
+const oDef = id => (id ? (BO[id] ? ((defs.objOver || {})[id] ? Object.assign({}, BO[id], defs.objOver[id], { kind: BO[id].kind }) : BO[id]) : defs.objDefs[id]) : null);
 function solidAt(tx, ty) { if (!MAP || tx < 0 || ty < 0 || tx >= MAP.W || ty >= MAP.H) return true; const i = ty * MAP.W + tx; if (tDef(MAP.ground[i]).solid) return true; const o = oDef(MAP.deco[i]); return !!(o && o.solid); }
 function blocked(x, y, r = 0.28) { return solidAt(Math.floor(x - r), Math.floor(y - r)) || solidAt(Math.floor(x + r), Math.floor(y - r)) || solidAt(Math.floor(x - r), Math.floor(y + r)) || solidAt(Math.floor(x + r), Math.floor(y + r)); }
 function zoneAt(x, y) { for (const z of Object.values(defs.zones)) if (x >= z.x && y >= z.y && x < z.x + z.w && y < z.y + z.h) return z; return null; }
@@ -55,7 +55,7 @@ function tinted(im, col) { let m = tintCache.get(im); if (m && m[col]) return m[
 const look = () => ({ skin: $('#cSkin').value, hair: $('#cHair').value, shirt: $('#cShirt').value, pants: $('#cPants').value, style: +$('#cStyle').value });
 try { const sv = JSON.parse(localStorage.getItem('pcw_login') || '{}'); if (sv.name) $('#lName').value = sv.name; if (sv.look) { $('#cSkin').value = sv.look.skin; $('#cHair').value = sv.look.hair; $('#cShirt').value = sv.look.shirt; $('#cPants').value = sv.look.pants; $('#cStyle').value = sv.look.style; } } catch (e) { }
 $('#rnd').onclick = () => { const r = () => '#' + Math.floor(Math.random() * 0xffffff).toString(16).padStart(6, '0'); const skins = ['#f2c9a0', '#e8b98c', '#c8935a', '#8a5a3a', '#f6d8bc', '#6ab84a', '#a8c8ff']; $('#cSkin').value = skins[Math.floor(Math.random() * skins.length)]; $('#cHair').value = r(); $('#cShirt').value = r(); $('#cPants').value = r(); $('#cStyle').value = Math.floor(Math.random() * 4); };
-let pvT = 0; setInterval(() => { if (me) return; pvT++; const pc = $('#preview').getContext('2d'); pc.imageSmoothingEnabled = false; pc.clearRect(0, 0, 16, 16); pc.drawImage(ART.human(look(), [0, 2, 3, 1][Math.floor(pvT / 8) % 4], [1, 0, 2, 0][pvT % 4]), 0, 0); }, 150);
+let pvT = 0; setInterval(() => { if (me) return; pvT++; const pc = $('#preview').getContext('2d'); pc.imageSmoothingEnabled = false; pc.clearRect(0, 0, 32, 32); pc.drawImage(ART.human(look(), [0, 2, 3, 1][Math.floor(pvT / 8) % 4], [1, 0, 2, 0][pvT % 4]), 0, 0, 32, 32); }, 150);
 function doLogin() { $('#loginErr').textContent = ''; const name = $('#lName').value.trim(), pin = $('#lPin').value.trim(); try { localStorage.setItem('pcw_login', JSON.stringify({ name, look: look() })); } catch (e) { } socket.emit('login', { name, pin, look: look() }); }
 $('#startBtn').onclick = doLogin; $('#lPin').addEventListener('keydown', e => { if (e.key === 'Enter') doLogin(); });
 socket.on('hello', h => { $('#wName').textContent = h.worldName; document.title = h.worldName; $('#motd').textContent = (h.motd || '') + `  (접속자 ${h.online}명)`; });
@@ -70,7 +70,7 @@ socket.on('welcome', w => {
   addLog({ sys: 1, text: '도움말은 ❓ 버튼! E로 NPC와 대화해 보세요.' });
   if (G.onWelcome) G.onWelcome(); renderWorldbar();
 });
-socket.on('me', m => { const lvUp = me && m.lv > me.lv; me = m; updateHUD(); if ($('#invWin').classList.contains('show')) renderInv(); if ($('#questWin').classList.contains('show')) renderQuests(); if ($('#skillWin').classList.contains('show')) renderSkills(); skKey = ''; if (shopNpc && shopMode === 'sell') renderShop(); if (G.onMe) G.onMe(); void lvUp; });
+socket.on('me', m => { const lvUp = me && m.lv > me.lv; trackLoot(m); me = m; updateHUD(); if ($('#invWin').classList.contains('show')) renderInv(); if ($('#questWin').classList.contains('show')) renderQuests(); if ($('#skillWin').classList.contains('show')) renderSkills(); skKey = ''; if (shopNpc && shopMode === 'sell') renderShop(); if (G.onMe) G.onMe(); void lvUp; });
 socket.on('state', s => {
   wt = s.wt; const seen = new Set();
   for (const a of s.P) { const [sid, name, x, y, dir, mv, hp, mhp, lv, lk, wep, adm, atkT, skin, castT, castSk, outlaw, karma] = a; seen.add(sid); if (sid === myId) { if (me) { if (hp < me.hp) myHurt = performance.now(); me.hp = hp; } continue; } let p = players.get(sid); if (!p) { p = { x, y }; players.set(sid, p); } if (p.hp != null && hp < p.hp) p.hurtAt = performance.now(); if (castT && castT !== p.castT) { p.castT = castT; p.castAt = performance.now(); p.castSk = castSk; } Object.assign(p, { sid, name, tx: x, ty: y, dir, mv, hp, mhp, lv, look: lk, wep, adm, skin, outlaw, karma }); if (atkT && atkT !== p.atkT) { p.atkT = atkT; p.swingAt = performance.now(); } }
@@ -87,7 +87,7 @@ socket.on('storageData', d => renderStorage(d)); socket.on('stallData', d => ren
 socket.on('tiles', o => { for (const [i, t] of o.g || []) { MAP.ground[i] = t; miniPix(i); } for (const [i, t] of o.d || []) { MAP.deco[i] = t; miniPix(i); } });
 socket.on('meta', o => { if (o.m) MAP.meta[o.i] = o.m; else delete MAP.meta[o.i]; });
 socket.on('map', m => { MAP = m; buildMini(); });
-socket.on('defs', o => { defs[o.k] = o.v; if (o.k === 'projects' && boardPid && $('#boardWin').classList.contains('show')) openBoard(boardPid); if (o.k === 'recipes' && $('#craftWin').classList.contains('show')) renderCraft(); if (o.k === 'tileDefs' || o.k === 'objDefs') setTimeout(buildMini, 300); if (o.k === 'settings') { document.title = defs.settings.worldName; } if (G.onDefs) G.onDefs(o.k); });
+socket.on('defs', o => { defs[o.k] = o.v; if (o.k === 'objOver' || o.k === 'objDefs' || o.k === 'monDefs') palCache.clear(); if (o.k === 'projects' && boardPid && $('#boardWin').classList.contains('show')) openBoard(boardPid); if (o.k === 'recipes' && $('#craftWin').classList.contains('show')) renderCraft(); if (o.k === 'tileDefs' || o.k === 'objDefs') setTimeout(buildMini, 300); if (o.k === 'settings') { document.title = defs.settings.worldName; } if (G.onDefs) G.onDefs(o.k); });
 socket.on('teleport', t => { pos.x = t.x; pos.y = t.y; if (t.fx) burst(t.x, t.y, ['#b06bff', '#ff7af0', '#5ad1ff'], 30); });
 socket.on('toast', t => toast(t.msg, t.color));
 socket.on('chat', addLog);
@@ -109,15 +109,31 @@ socket.on('fx', f => {
     if (sk.kind === 'target' || sk.kind === 'aoe') shake = Math.max(shake, 4 + f.r * 2); }
   else if (f.t === 'heal') fxs.push({ x: f.x, y: f.y, text: '+' + f.v, col: '#6af06a', t0: now });
   else if (f.t === 'gold') fxs.push({ x: f.x, y: f.y, text: '+' + f.v + 'G', col: '#ffd45a', t0: now });
-  else if (f.t === 'die') { const d = defs.monDefs[f.d]; const da = d && d.anims && d.anims.die; if (da) ghosts.push({ a: da, x: f.x, y: f.y + 0.45, t0: now, w: (+d.size || 1) * (da.sc || 1), flip: d.faceLeft ? f.dir > 0 : f.dir < 0 }); else burst(f.x, f.y, ['#ffffff', '#d8d0ff', '#a898d8'], 14 * (f.size || 1)); }
+  else if (f.t === 'die') { const d = defs.monDefs[f.d]; const da = d && d.anims && d.anims.die; if (da) ghosts.push({ a: da, x: f.x, y: f.y + 0.45, t0: now, w: (+d.size || 1) * (da.sc || 1), flip: d.faceLeft ? f.dir > 0 : f.dir < 0 }); else { const pal = d && monPalette(d); if (pal) { debris(f.x, f.y, pal, Math.round(16 * (f.size || 1)), 1.3); dust(f.x, f.y + 0.3, pal); } else burst(f.x, f.y, ['#ffffff', '#d8d0ff', '#a898d8'], 14 * (f.size || 1)); } }
   else if (f.t === 'lvl') { fxs.push({ x: f.x, y: f.y - 1, text: 'LEVEL UP!', col: '#ffd45a', t0: now, big: 1 }); burst(f.x, f.y, ['#ffd45a', '#fff0a0', '#ffffff'], 40); }
-  else if (f.t === 'chip') { if (f.i != null) objShake.set(f.i, now); const C = { tree: ['#8a5a33', '#3f9a42', '#c89058'], pine: ['#6b4426', '#2b7a45'], palm: ['#8a6235', '#3a9a3a'], dead: ['#6b5a4c'], stump: ['#c8a070', '#8a5a33'], rock: ['#9aa0a8', '#6a7078', '#ffffff'], crystal: ['#5ae0ff', '#e8fdff'], bush: ['#3f9a44', '#d8304a'], tallgrass: ['#5ab84a', '#86d66a'], flowers: ['#ff8ab0', '#ffe14a'], crop3: ['#e8c040', '#ffe080'], craft: ['#ffffff', '#ffd45a', '#9fe2ff'] }[f.o] || ['#a0703c', '#c89058', '#888']; burst(f.x, f.y, C, 7); }
+  else if (f.t === 'chip' && f.o !== 'craft') { if (f.i != null) objShake.set(f.i, now); const pal = objPalette(f.o); if (pal) debris(f.x, f.y - 0.3, pal, 9, 1); }
+  else if (f.t === 'break') { const pal = objPalette(f.o); if (pal) { debris(f.x, f.y - 0.5, pal, 26, 1.6); dust(f.x, f.y, pal); } shake = Math.max(shake, 3); }
+  else if (f.t === 'chip') { const C = { tree: ['#8a5a33', '#3f9a42', '#c89058'], pine: ['#6b4426', '#2b7a45'], palm: ['#8a6235', '#3a9a3a'], dead: ['#6b5a4c'], stump: ['#c8a070', '#8a5a33'], rock: ['#9aa0a8', '#6a7078', '#ffffff'], crystal: ['#5ae0ff', '#e8fdff'], bush: ['#3f9a44', '#d8304a'], tallgrass: ['#5ab84a', '#86d66a'], flowers: ['#ff8ab0', '#ffe14a'], crop3: ['#e8c040', '#ffe080'], craft: ['#ffffff', '#ffd45a', '#9fe2ff'] }[f.o] || ['#a0703c', '#c89058', '#888']; burst(f.x, f.y, C, 7); }
   else if (f.t === 'claw') burst(f.x, f.y - 0.3, ['#ff5a5a', '#ff9a9a'], 6);
   else if (f.t === 'chest') burst(f.x, f.y, ['#ffd45a', '#fff0a0'], 20);
 });
 
 // ---------------- 이펙트 ----------------
 let shake = 0;
+// 스프라이트에서 실제 색을 뽑아 파티클 색으로 사용
+const palCache = new Map();
+function samplePalette(im, key) {
+  if (!im) return null; if (palCache.has(key)) return palCache.get(key);
+  const w = im.width || im.naturalWidth, h = im.height || im.naturalHeight; if (!w || !h) return null;
+  const [c, x] = ART.cv(Math.min(48, w), Math.min(48, h)); x.drawImage(im, 0, 0, c.width, c.height); const d = x.getImageData(0, 0, c.width, c.height).data; const cols = [];
+  for (let i = 0; i < d.length; i += 4) { if (d[i + 3] < 200) continue; const lum = d[i] * 0.3 + d[i + 1] * 0.59 + d[i + 2] * 0.11; if (lum < 45) continue; cols.push('#' + [d[i], d[i + 1], d[i + 2]].map(v => v.toString(16).padStart(2, '0')).join('')); }
+  if (!cols.length) return null; const pal = []; for (let k = 0; k < 24; k++) pal.push(cols[Math.floor(Math.random() * cols.length)]); palCache.set(key, pal); return pal;
+}
+function objPalette(o) { const od = oDef(o); if (!od) return null; const im = BO[o] && !od.img && !(od.anims && od.anims.idle) ? ART.obj(o === 'crop3' ? 'crop3' : o, 0) : (od.anims && od.anims.idle ? animSrc(od.anims.idle, 0) : ART.src(od.img)); return samplePalette(im, 'o:' + o + ':' + (od.img || '').length); }
+function monPalette(d) { const im = d.anims && d.anims.idle ? animSrc(d.anims.idle, 0) : ART.src(d.img, 'mon', 0, 2); return samplePalette(im, 'm:' + d.id + ':' + (d.img || '').length); }
+G.clearPalettes = () => palCache.clear();
+function debris(x, y, pal, n, power) { for (let i = 0; i < n; i++) { const a = -Math.PI * Math.random(), s = (1.5 + Math.random() * 3.5) * power; parts.push({ x: x + (Math.random() - 0.5) * 0.5, y, vx: Math.cos(a) * s, vy: Math.sin(a) * s - 1.5, life: 0.45 + Math.random() * 0.55, col: pal[(Math.random() * pal.length) | 0], sz: Math.random() < 0.35 ? 2 : 1.3, g: 14, floor: y + 0.4 + Math.random() * 0.3 }); } }
+function dust(x, y, pal) { for (let i = 0; i < 8; i++) parts.push({ x: x + (Math.random() - 0.5), y: y + Math.random() * 0.2, vx: (Math.random() - 0.5) * 1.2, vy: -0.4 - Math.random() * 0.4, life: 0.7 + Math.random() * 0.5, col: 'rgba(230,220,200,0.45)', sz: 3, g: -0.5, puff: 1 }); }
 function burst(x, y, cols, n) { for (let i = 0; i < n; i++) { const a = Math.random() * Math.PI * 2, s = 1 + Math.random() * 4; parts.push({ x, y: y - 0.3, vx: Math.cos(a) * s, vy: Math.sin(a) * s - 2, life: 0.5 + Math.random() * 0.5, col: cols[i % cols.length], sz: Math.random() < 0.3 ? 2 : 1 }); } }
 function toast(msg, color) { const d = document.createElement('div'); d.textContent = msg; if (color) d.style.color = color; $('#toasts').appendChild(d); setTimeout(() => d.remove(), 2600); while ($('#toasts').children.length > 5) $('#toasts').firstChild.remove(); }
 G.toast = toast;
@@ -134,6 +150,7 @@ addEventListener('keydown', e => {
   if (e.key === 'Enter') { const ci = $('#chatIn'); if (document.activeElement === ci) { if (ci.value.trim()) socket.emit('chat', ci.value); ci.value = ''; ci.blur(); ci.style.display = 'none'; } else if (!typing()) { ci.style.display = 'block'; ci.focus(); } e.preventDefault(); return; }
   if (e.key === 'Escape') { if (G.buildMode) toggleBuild(); for (const w of document.querySelectorAll('.win.show')) w.classList.remove('show'); shopNpc = null; $('#chatIn').blur(); if (G.cancelTool) G.cancelTool(); return; }
   if (typing()) return;
+  if (e.ctrlKey || e.metaKey) return;
   keys[e.code] = true;
   if (e.code === 'Space') { e.preventDefault(); attack(); }
   if (e.code === 'KeyE') interact();
@@ -307,7 +324,7 @@ function renderQuests() {
 let dlgLine = 0, dlgNpc = null, shopMode = 'buy', typeT = null;
 function openNpc(n) {
   dlgNpc = n; dlgLine = 0; shopNpc = null; $('#shopList').innerHTML = ''; $('#dlgName').textContent = n.name;
-  const pc = $('#dlgPic').getContext('2d'); pc.imageSmoothingEnabled = false; pc.clearRect(0, 0, 16, 16); const im = ART.src(n.img, 'npc', 0, 0); if (im) { const s = Math.min(16 / im.width, 16 / im.height); pc.drawImage(im, (16 - im.width * s) / 2, (16 - im.height * s) / 2, im.width * s, im.height * s); }
+  const pc = $('#dlgPic').getContext('2d'); pc.imageSmoothingEnabled = false; pc.clearRect(0, 0, 32, 32); const im = ART.src(n.img, 'npc', 0, 0); if (im) { const iw = im.width || im.naturalWidth, ih = im.height || im.naturalHeight; const s = Math.min(32 / iw, 32 / ih); pc.drawImage(im, (32 - iw * s) / 2, (32 - ih * s) / 2, iw * s, ih * s); }
   showLine(); openWin('dlgWin');
 }
 function typeText(t) { const el = $('#dlgText'); clearInterval(typeT); let i = 0; el.textContent = ''; typeT = setInterval(() => { i += 2; el.textContent = t.slice(0, i); if (i >= t.length) clearInterval(typeT); }, 25); }
@@ -390,7 +407,7 @@ function update(dt, now) {
   for (const p of players.values()) { p.x += (p.tx - p.x) * k; p.y += (p.ty - p.y) * k; }
   for (const m of mons.values()) { if (Math.hypot(m.tx - m.x, m.ty - m.y) > 4) { m.x = m.tx; m.y = m.ty; } m.x += (m.tx - m.x) * k; m.y += (m.ty - m.y) * k; }
   cam.x += (pos.x - cam.x) * Math.min(1, dt * 10); cam.y += (pos.y - 0.3 - cam.y) * Math.min(1, dt * 10);
-  for (let i = parts.length - 1; i >= 0; i--) { const p = parts[i]; p.life -= dt; p.x += p.vx * dt; p.y += p.vy * dt; p.vy += 9 * dt; if (p.life <= 0) parts.splice(i, 1); }
+  for (let i = parts.length - 1; i >= 0; i--) { const p = parts[i]; p.life -= dt; p.x += p.vx * dt; p.y += p.vy * dt; p.vy += (p.g != null ? p.g : 9) * dt; if (p.floor && p.y > p.floor) { p.y = p.floor; p.vy *= -0.35; p.vx *= 0.6; } if (p.puff) p.sz += dt * 3; if (p.life <= 0) parts.splice(i, 1); }
   for (let i = fxs.length - 1; i >= 0; i--) if (now - fxs[i].t0 > 1100) fxs.splice(i, 1);
   shake = Math.max(0, shake - dt * 30);
 }
@@ -428,15 +445,15 @@ function render(now) {
   const lights = [];
   // 지형
   for (let ty = Math.max(0, y0); ty <= Math.min(MAP.H - 1, y1); ty++) for (let tx = Math.max(0, x0); tx <= Math.min(MAP.W - 1, x1); tx++) {
-    const i = ty * MAP.W + tx, id = MAP.ground[i]; let im;
-    if (BT[id]) im = ART.tile(id, (ART.hashi(tx, ty, 7) * 8) | 0, id === 'swamp' || id === 'void' ? f2 : f4);
-    else { const d = defs.tileDefs[id]; im = d ? (d.anims && d.anims.idle ? animSrc(d.anims.idle, now + (tx * 37 + ty * 91) % 400) : ART.src(d.img)) : null; if (d && +d.light) lights.push([tx + 0.5, ty + 0.5, 2, '#ffd27a']); }
+    const i = ty * MAP.W + tx, id = MAP.ground[i]; let im; const tov = (defs.tileOver || {})[id]; const tCustom = tov && (tov.img || (tov.anims && tov.anims.idle));
+    if (BT[id] && !tCustom) im = ART.tile(id, (ART.hashi(tx, ty, 7) * 8) | 0, id === 'swamp' || id === 'void' ? f2 : f4);
+    else { const d = BT[id] ? tov : defs.tileDefs[id]; im = d ? (d.anims && d.anims.idle ? animSrc(d.anims.idle, now + (tx * 37 + ty * 91) % 400) : ART.src(d.img)) : null; if (d && +d.light) lights.push([tx + 0.5, ty + 0.5, 2, '#ffd27a']); }
     const sx = ox + tx * TS, sy = oy + ty * TS;
     if (im) ctx.drawImage(im, sx, sy, TS, TS); else { ctx.fillStyle = '#555'; ctx.fillRect(sx, sy, TS, TS); }
     // 지형 경계 블렌딩: 더 높은 지형이 자연스럽게 번져 들어옴
-    const p0 = ART.PRI[id];
+    const p0 = tCustom ? undefined : ART.PRI[id];
     if (p0 !== undefined) { const nb = []; let any = false; for (let d = 0; d < 8; d++) { const [dx, dy] = ART.DIRS[d]; const xx = tx + dx, yy = ty + dy; const t = (xx < 0 || yy < 0 || xx >= MAP.W || yy >= MAP.H) ? id : MAP.ground[yy * MAP.W + xx]; nb.push(t); if (ART.PRI[t] > p0) any = true; }
-      if (any) { const seen = []; for (const t of nb) if (ART.PRI[t] > p0 && !seen.includes(t)) seen.push(t); seen.sort((a, b) => ART.PRI[a] - ART.PRI[b]);
+      if (any) { const seen = []; for (const t of nb) if (ART.PRI[t] > p0 && !seen.includes(t) && !((defs.tileOver || {})[t] || {}).img) seen.push(t); seen.sort((a, b) => ART.PRI[a] - ART.PRI[b]);
         for (const X of seen) { let m = 0; for (let d = 0; d < 4; d++) if (nb[d] === X) m |= 1 << d; const cn = [[4, 0, 1], [5, 1, 2], [6, 2, 3], [7, 3, 0]]; for (const [c, a, b] of cn) if (nb[c] === X && nb[a] !== X && nb[b] !== X) m |= 1 << c;
           if (m) ctx.drawImage(ART.edge(X, m, f4, id === 'water' || id === 'deep'), sx, sy, TS, TS); } } }
     if (id === 'lava' && (tx + ty) % 2 === 0) lights.push([tx + 0.5, ty + 0.5, 1.6, '#ff7a2a']);
@@ -452,7 +469,7 @@ function render(now) {
     const i = ty * MAP.W + tx, o = MAP.deco[i]; if (!o) continue; const od = oDef(o); if (!od) continue;
     if (+od.light) lights.push([tx + 0.5, ty + 0.3, [0, 2.2, 3.4, 5][+od.light] || 2.2, o === 'portal' ? '#b06bff' : o === 'crystal' ? '#5ae0ff' : '#ffc46a']);
     list.push({ y: ty + 0.99, f: () => {
-      if (BO[o]) { let k = o; if (o === 'chest' && me.opened && me.opened[i]) k = 'chest_open'; const fr = (o === 'tree' || o === 'pine' || o === 'palm' || o === 'tallgrass') ? Math.floor(now / 420 + ART.hashi(tx, ty, 3) * 4) : f4; const im = ART.obj(k, fr); const px = TS / 16; const w = im.width * px, h = im.height * px; const sk = objShake.get(i); const jig = sk && now - sk < 200 ? Math.sin((now - sk) / 18) * px * 1.5 : 0; ctx.drawImage(im, Math.round(ox + (tx + 0.5) * TS - w / 2 + jig), oy + (ty + 1) * TS - h, w, h); }
+      if (BO[o] && !od.img && !(od.anims && od.anims.idle)) { let k = o; if (o === 'chest' && me.opened && me.opened[i]) k = 'chest_open'; const fr = (o === 'tree' || o === 'pine' || o === 'palm' || o === 'tallgrass') ? Math.floor(now / 420 + ART.hashi(tx, ty, 3) * 4) : f4; const im = ART.obj(k, fr); const px = TS / 16 / ART.K; const w = im.width * px, h = im.height * px; const sk = objShake.get(i); const jig = sk && now - sk < 200 ? Math.sin((now - sk) / 18) * px * 1.5 : 0; ctx.drawImage(im, Math.round(ox + (tx + 0.5) * TS - w / 2 + jig), oy + (ty + 1) * TS - h, w, h); }
       else { const im = od.anims && od.anims.idle ? animSrc(od.anims.idle, now + (tx * 53 + ty * 17) % 500) : ART.src(od.img); if (im) { const sc = +od.scale || 1; drawSprite(im, tx + 0.5, ty + 1, TS * sc); } }
     } });
   }
@@ -480,7 +497,7 @@ function render(now) {
     if (g.center) { const iw = im.width || im.naturalWidth, ih = im.height || im.naturalHeight; const w = g.w * TS, h = w * ih / iw; const [sx, sy] = W2S(g.x, g.y); ctx.save(); ctx.translate(sx, sy); if (g.rot) ctx.rotate(g.rot); if (g.flip) ctx.scale(-1, 1); ctx.drawImage(im, -w / 2, -h / 2, w, h); ctx.restore(); }
     else drawSprite(im, g.x, g.y, g.w * TS, { flip: g.flip }); }
   // 파티클
-  for (const p of parts) { const [sx, sy] = W2S(p.x, p.y); ctx.fillStyle = p.col; const s = p.sz * TS / 16 * 1.5; ctx.fillRect(sx - s / 2, sy - s / 2, s, s); }
+  for (const p of parts) { const [sx, sy] = W2S(p.x, p.y); ctx.fillStyle = p.col; const s = p.sz * TS / 16 * 1.2; if (p.life < 0.25) ctx.globalAlpha = p.life / 0.25; ctx.fillRect(Math.round(sx - s / 2), Math.round(sy - s / 2), Math.ceil(s), Math.ceil(s)); ctx.globalAlpha = 1; }
   // 이름표 & 말풍선
   for (const t of tags) t(); tags.length = 0;
   // 숫자 이펙트
@@ -638,7 +655,7 @@ function drawBuildGhost(now) {
   if (isSeed) ok = ok && MAP.ground[i] === 'farm' && !MAP.deco[i]; else if (!isTile) ok = ok && !MAP.deco[i] && !tDef(MAP.ground[i]).solid;
   const im = isSeed ? ART.obj('crop1') : isTile ? ART.tile(it.place.slice(5), 0, 0) : (BO[it.place] ? ART.obj(it.place, 0) : ART.src((defs.objDefs[it.place] || {}).img));
   const sx = (tx - cam.x) * TS + cvs.width / 2, sy = (ty - cam.y) * TS + cvs.height / 2;
-  ctx.globalAlpha = 0.6; if (im) { const px = TS / 16; const ww = isTile ? TS : im.width * px, hh = isTile ? TS : im.height * px; ctx.drawImage(im, sx + TS / 2 - ww / 2, sy + TS - hh, ww, hh); } ctx.globalAlpha = 1;
+  ctx.globalAlpha = 0.6; if (im) { const px = TS / 16 / ((im.width || 16) > 16 && !im.naturalWidth ? ART.K : 1); const ww = isTile ? TS : im.width * px, hh = isTile ? TS : im.height * px; ctx.drawImage(im, sx + TS / 2 - ww / 2, sy + TS - hh, ww, hh); } ctx.globalAlpha = 1;
   ctx.strokeStyle = ok ? '#7ee787' : '#ff5a6a'; ctx.lineWidth = 2 * D; ctx.strokeRect(sx, sy, TS, TS); ctx.fillStyle = ok ? 'rgba(126,231,135,0.15)' : 'rgba(255,90,106,0.2)'; ctx.fillRect(sx, sy, TS, TS);
 }
 const _onMe = () => { if (G.buildMode) renderBuild(); if ($('#craftWin').classList.contains('show')) renderCraft(); };
@@ -721,3 +738,25 @@ function renderWorldbar() {
   else { $('#wbThreat').textContent = '☠️ 위협도'; $('#wbI').style.width = w.threat + '%'; $('#wbI').style.background = ''; const parts = [`${Math.floor(w.threat)}%`]; if (w.buff && w.buff.until > now) parts.push(`✨×${w.buff.exp} ${Math.ceil((w.buff.until - now) / 60000)}분`); if (w.looted > now) parts.push('💔 약탈 후유증'); $('#wbInfo').textContent = parts.join(' · '); }
 }
 setInterval(renderWorldbar, 1000);
+
+// =============== 아이템 획득 로그 ===============
+let lootPrev = null, lootGold = null, lootBatch = new Map(), lootT = null;
+function invCounts(m) { const c = {}; for (const e of m.inv || []) c[e.id] = (c[e.id] || 0) + e.n; for (const id of Object.values(m.eq || {})) if (id) c[id] = (c[id] || 0) + 1; return c; }
+function trackLoot(m) {
+  const cur = invCounts(m);
+  if (lootPrev) { for (const [id, n] of Object.entries(cur)) { const d = n - (lootPrev[id] || 0); if (d > 0) lootGain(id, d); } if (m.gold > lootGold) lootGain('$gold', m.gold - lootGold); }
+  lootPrev = cur; lootGold = m.gold;
+}
+function lootGain(id, n) {
+  const feed = $('#loot'); const it = defs.items[id]; const key = id; let el = feed.querySelector(`[data-k="${CSS.escape(key)}"]`);
+  if (el && performance.now() - (+el.dataset.t) < 2500) { el._n += n; el.querySelector('.c').textContent = '×' + el._n; el.dataset.t = performance.now(); el.classList.remove('pop'); void el.offsetWidth; el.classList.add('pop'); clearTimeout(el._to); el._to = setTimeout(() => fadeLoot(el), 3500); }
+  else { el = document.createElement('div'); el.className = 'li pop'; el.dataset.k = key; el.dataset.t = performance.now(); el._n = n;
+    if (id === '$gold') el.innerHTML = `<span class="ic">💰</span><span class="nm" style="color:#ffd45a">골드</span><span class="c">+${n}</span>`;
+    else { el.appendChild(itemIcon(id, 24)); el.insertAdjacentHTML('beforeend', `<span class="nm c-${it ? it.rarity : 'common'}">${it ? esc(it.name) : '?'}</span><span class="c">×${n}</span>`); }
+    feed.appendChild(el); while (feed.children.length > 7) feed.firstChild.remove(); el._to = setTimeout(() => fadeLoot(el), 3500); }
+  if (id === '$gold') { el.querySelector('.c').textContent = '+' + el._n; }
+  // 채팅 로그에도 묶어서 기록
+  lootBatch.set(id, (lootBatch.get(id) || 0) + n); clearTimeout(lootT);
+  lootT = setTimeout(() => { const parts = []; for (const [k, v] of lootBatch) parts.push(k === '$gold' ? `💰 ${v}G` : `${(defs.items[k] || {}).name || '?'} ×${v}`); lootBatch.clear(); const d = document.createElement('div'); d.className = 'loot'; d.textContent = '🎁 획득: ' + parts.join(', '); const log = $('#log'); log.appendChild(d); while (log.children.length > 80) log.firstChild.remove(); log.scrollTop = 1e9; }, 700);
+}
+function fadeLoot(el) { el.classList.add('out'); setTimeout(() => el.remove(), 500); }

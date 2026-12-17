@@ -75,7 +75,11 @@ textarea{width:100%;resize:vertical}
 /* 채팅 */
 #chat{position:fixed;left:10px;bottom:10px;width:min(380px,44vw);z-index:10}
 #log{max-height:180px;overflow-y:auto;font-size:12px;text-shadow:1px 1px 0 #000;padding:4px;background:#0005;border-radius:6px;-webkit-user-select:text;user-select:text}
-#log div{margin:1px 0;word-break:break-all}#log .sys{color:var(--acc2)}#log .adm{color:var(--acc)}
+#log div{margin:1px 0;word-break:break-all}#log .loot{color:#9fe2ff}
+#loot{position:fixed;right:12px;bottom:80px;z-index:12;display:flex;flex-direction:column;gap:4px;align-items:flex-end;pointer-events:none}
+#loot .li{display:flex;align-items:center;gap:6px;background:linear-gradient(90deg,#0000,#000c 30%);padding:3px 10px 3px 24px;border-radius:4px;font-size:13px;text-shadow:1px 1px 0 #000;transition:opacity .5s,transform .5s}
+#loot .li canvas{width:24px;height:24px}#loot .li .c{color:#fff;min-width:28px}#loot .li.pop{animation:lpop .25s}#loot .li.out{opacity:0;transform:translateX(30px)}
+@keyframes lpop{0%{transform:translateX(30px) scale(1.15);opacity:0}100%{transform:none;opacity:1}}#log .sys{color:var(--acc2)}#log .adm{color:var(--acc)}
 #chatIn{width:100%;margin-top:4px;display:none}
 #toasts{position:fixed;left:50%;bottom:70px;transform:translateX(-50%);z-index:25;display:flex;flex-direction:column-reverse;align-items:center;gap:4px;pointer-events:none}
 #toasts div{background:#000c;padding:5px 12px;border-radius:5px;border:2px solid #fff3;animation:tin .2s}
@@ -148,7 +152,7 @@ textarea{width:100%;resize:vertical}
     <div class="small">모험가 이름</div><input id="lName" maxlength="12" placeholder="이름 (최대 12자)">
     <div class="small">비밀 PIN (숫자 4~8자리, 다음 접속 때 같은 PIN)</div><input id="lPin" type="password" inputmode="numeric" maxlength="8" placeholder="예: 1234">
     <div class="look">
-      <canvas id="preview" width="16" height="16"></canvas>
+      <canvas id="preview" width="32" height="32"></canvas>
       <div>
         <div class="row"><label>피부</label><input type="color" id="cSkin" value="#f2c9a0"><label>머리</label><input type="color" id="cHair" value="#5a3a22"></div>
         <div class="row"><label>상의</label><input type="color" id="cShirt" value="#3b7dd8"><label>하의</label><input type="color" id="cPants" value="#2c2f4a"></div>
@@ -180,6 +184,7 @@ textarea{width:100%;resize:vertical}
 <div id="bottombar"><div id="hotbar" class="hidden"></div><div id="skillbar"></div></div>
 <div id="chat" class="hidden"><div id="log"></div><input id="chatIn" maxlength="160" placeholder="메시지 입력 후 Enter"></div>
 <div id="toasts"></div>
+<div id="loot"></div>
 <div id="tip"></div>
 
 <div class="win" id="invWin"><h3>🎒 가방 <button class="x" data-close="invWin">✕</button></h3>
@@ -187,7 +192,7 @@ textarea{width:100%;resize:vertical}
   <div class="small" style="margin-top:8px">클릭: 사용/장착 · 우클릭: 버리기 · 장착칸 클릭: 해제 · 상점 열린 상태에서 클릭: 판매</div>
 </div>
 <div class="win" id="dlgWin"><h3><span id="dlgName"></span><button class="x" data-close="dlgWin">✕</button></h3>
-  <div id="dlgTop"><canvas id="dlgPic" width="16" height="16"></canvas><div id="dlgText"></div></div>
+  <div id="dlgTop"><canvas id="dlgPic" width="32" height="32"></canvas><div id="dlgText"></div></div>
   <div id="dlgBtns"></div><div id="shopList"></div>
 </div>
 <div class="win" id="signWin"><h3>🪧 표지판 <button class="x" data-close="signWin">✕</button></h3><div id="signText"></div></div>
