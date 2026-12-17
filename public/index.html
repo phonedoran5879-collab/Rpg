@@ -1,0 +1,216 @@
+<!DOCTYPE html>
+<html lang="ko">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, user-scalable=no">
+<title>픽셀 크래프트 월드</title>
+<link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/galmuri@latest/dist/galmuri.css">
+<style>
+:root{--bg:#141020;--panel:#221a33ee;--panel2:#2d2342;--line:#4a3b6b;--txt:#f3ecff;--dim:#a99bc8;--acc:#ffd45a;--acc2:#7ee7c7;--red:#ff5a6a}
+*{box-sizing:border-box}
+html,body{margin:0;height:100%;overflow:hidden;background:#000;color:var(--txt);font-family:'Galmuri11','Galmuri9',system-ui,sans-serif;font-size:13px;-webkit-user-select:none;user-select:none}
+canvas{image-rendering:pixelated;image-rendering:crisp-edges}
+#c{position:fixed;inset:0;width:100%;height:100%;display:block;cursor:crosshair}
+button{font:inherit;color:var(--txt);background:var(--panel2);border:2px solid var(--line);padding:5px 9px;cursor:pointer;border-radius:4px;box-shadow:0 2px 0 #0008}
+button:hover{border-color:var(--acc);color:var(--acc)}
+button:active{transform:translateY(1px);box-shadow:none}
+button.on{background:#5a4590;border-color:var(--acc);color:var(--acc)}
+button.danger{border-color:#7a3040}button.danger:hover{border-color:var(--red);color:var(--red)}
+input,select,textarea{font:inherit;color:var(--txt);background:#130e1e;border:2px solid var(--line);border-radius:4px;padding:4px 6px;-webkit-user-select:text;user-select:text}
+input[type=checkbox]{width:auto}
+input[type=color]{padding:0;width:34px;height:26px}
+textarea{width:100%;resize:vertical}
+.win{position:fixed;background:var(--panel);border:3px solid var(--line);border-radius:8px;box-shadow:0 8px 0 #0006,inset 0 0 0 2px #00000040;padding:12px;z-index:20;display:none}
+.win.show{display:block}
+.win h3{margin:0 0 10px;font-size:15px;color:var(--acc);display:flex;justify-content:space-between;align-items:center}
+.x{background:none;border:none;box-shadow:none;color:var(--dim);font-size:16px;padding:0 4px}
+.hidden{display:none!important}
+.row{display:flex;gap:6px;align-items:center;flex-wrap:wrap;margin:4px 0}
+.row label{color:var(--dim);min-width:58px}
+.small{font-size:11px;color:var(--dim)}
+/* 로그인 */
+#login{position:fixed;inset:0;display:flex;align-items:center;justify-content:center;background:radial-gradient(ellipse at center,#3a2a5aee,#0a0812f8);z-index:50}
+#login .box{background:var(--panel);border:3px solid var(--line);border-radius:10px;padding:22px 26px;width:min(420px,92vw);box-shadow:0 10px 0 #0008}
+#login h1{margin:0 0 4px;font-size:24px;color:var(--acc);text-shadow:3px 3px 0 #000;text-align:center}
+#login .motd{color:var(--acc2);text-align:center;margin-bottom:14px;font-size:12px}
+#login input{width:100%;margin:4px 0 8px;padding:8px}
+#login .look{display:flex;gap:14px;align-items:center;margin:8px 0}
+#preview{width:96px;height:96px;background:#0006;border:2px solid var(--line);border-radius:6px}
+#login .start{width:100%;padding:10px;font-size:15px;background:#5a4590;margin-top:8px}
+#loginErr{color:var(--red);min-height:16px;text-align:center}
+/* HUD */
+#hud{position:fixed;left:10px;top:10px;z-index:10;background:#0009;border:2px solid #fff2;border-radius:8px;padding:8px 10px;min-width:230px;pointer-events:none}
+#hud .nm{font-size:14px;color:var(--acc)}
+.bar{height:12px;background:#0008;border:2px solid #000;border-radius:3px;margin:4px 0;position:relative;overflow:hidden}
+.bar>i{position:absolute;left:0;top:0;bottom:0;background:linear-gradient(#ff7a7a,#d83a4a);transition:width .2s}
+.bar.exp>i{background:linear-gradient(#9fe8ff,#3a9ad8)}
+.bar>b{position:absolute;inset:0;text-align:center;font-size:10px;line-height:9px;font-weight:normal;text-shadow:1px 1px 0 #000}
+#buffs{font-size:11px;color:var(--acc2)}
+#topbtns{position:fixed;right:10px;top:10px;z-index:11;display:flex;gap:6px}
+#mini{position:fixed;right:10px;top:50px;z-index:10;border:2px solid #fff3;border-radius:6px;background:#000a}
+#zoneBanner{position:fixed;left:50%;top:18%;transform:translateX(-50%);z-index:9;text-align:center;pointer-events:none;opacity:0;transition:opacity .6s}
+#zoneBanner .t{font-size:28px;color:#fff;text-shadow:3px 3px 0 #000,0 0 12px #000}
+#zoneBanner .s{font-size:13px;color:var(--acc2);text-shadow:2px 2px 0 #000}
+#announce{position:fixed;left:50%;top:9%;transform:translateX(-50%);z-index:30;background:#000c;border:3px solid var(--acc);padding:10px 22px;border-radius:8px;font-size:17px;display:none;text-align:center;max-width:80vw}
+#bossbar{position:fixed;left:50%;top:12px;transform:translateX(-50%);width:min(520px,60vw);z-index:9;display:none;text-align:center;text-shadow:2px 2px 0 #000}
+#bossbar .bar{height:16px}#bossbar .bar>i{background:linear-gradient(#c86aff,#7a2ad8)}
+#bottombar{position:fixed;left:50%;bottom:10px;transform:translateX(-50%);display:flex;gap:14px;z-index:10}#hotbar,#skillbar{display:flex;gap:4px}
+.slot.sk{border-color:#8a6aff66;overflow:hidden}.slot.sk .cd{position:absolute;left:0;right:0;bottom:0;background:#000b;pointer-events:none}.slot.sk .n{right:auto;left:50%;transform:translateX(-50%);bottom:12px;font-size:14px}.slot.lock{filter:grayscale(1) brightness(.5)}
+#skillWin{right:10px;top:220px;width:320px;max-height:70vh;overflow-y:auto}
+.anim{background:#0004;border:1px solid var(--line);border-radius:6px;padding:5px;margin:4px 0}.anim .hd{display:flex;align-items:center;gap:6px;flex-wrap:wrap}.anim .hd b{color:var(--acc2);min-width:70px;font-weight:normal}.anim .strip{display:flex;gap:3px;flex-wrap:wrap;margin-top:4px}.anim .fr{position:relative;width:34px;height:34px;background:repeating-conic-gradient(#2a2238 0 25%,#1a1428 0 50%) 0 0/8px 8px;border:1px solid #fff2;border-radius:3px;cursor:grab}.anim .fr img{width:32px;height:32px;object-fit:contain;image-rendering:pixelated}.anim .fr i{position:absolute;right:-3px;top:-5px;font-style:normal;color:#ff7a8a;cursor:pointer;font-size:11px}.anim .fr s{position:absolute;left:1px;bottom:0;font-size:8px;text-decoration:none;color:#fff9}.anim canvas.pv{width:48px;height:48px;background:repeating-conic-gradient(#2a2238 0 25%,#1a1428 0 50%) 0 0/8px 8px;border:1px solid var(--line);border-radius:4px}.anim input[type=number]{width:48px}.anim button{padding:2px 6px;font-size:11px}
+.slot{width:46px;height:46px;background:#0009;border:2px solid #fff3;border-radius:6px;position:relative;display:flex;align-items:center;justify-content:center;cursor:pointer}
+.slot:hover{border-color:var(--acc)}
+.slot canvas,.slot img{width:36px;height:36px}
+.slot .n{position:absolute;right:3px;bottom:1px;font-size:11px;text-shadow:1px 1px 0 #000}
+.slot .k{position:absolute;left:3px;top:1px;font-size:10px;color:var(--dim)}
+.r-uncommon{border-color:#5ad85a!important}.r-rare{border-color:#4aa8ff!important}.r-epic{border-color:#c86aff!important}.r-legendary{border-color:#ffb23a!important;box-shadow:0 0 8px #ffb23a88}
+.c-common{color:#e8e8e8}.c-uncommon{color:#6af06a}.c-rare{color:#5ab4ff}.c-epic{color:#d48aff}.c-legendary{color:#ffc04a}
+/* 채팅 */
+#chat{position:fixed;left:10px;bottom:10px;width:min(380px,44vw);z-index:10}
+#log{max-height:180px;overflow-y:auto;font-size:12px;text-shadow:1px 1px 0 #000;padding:4px;background:#0005;border-radius:6px;-webkit-user-select:text;user-select:text}
+#log div{margin:1px 0;word-break:break-all}#log .sys{color:var(--acc2)}#log .adm{color:var(--acc)}
+#chatIn{width:100%;margin-top:4px;display:none}
+#toasts{position:fixed;left:50%;bottom:70px;transform:translateX(-50%);z-index:25;display:flex;flex-direction:column-reverse;align-items:center;gap:4px;pointer-events:none}
+#toasts div{background:#000c;padding:5px 12px;border-radius:5px;border:2px solid #fff3;animation:tin .2s}
+@keyframes tin{from{transform:translateY(10px);opacity:0}}
+/* 인벤토리 */
+#invWin{left:50%;top:50%;transform:translate(-50%,-50%);width:min(560px,96vw)}
+#invWrap{display:flex;gap:12px;flex-wrap:wrap}
+#eqSlots{display:grid;grid-template-columns:repeat(2,46px);gap:6px;align-content:start}
+#eqSlots .slot .k{font-size:9px}
+#invGrid{display:grid;grid-template-columns:repeat(6,46px);gap:4px}
+#stats{font-size:12px;line-height:1.7;color:var(--dim);min-width:110px}#stats b{color:var(--txt);font-weight:normal}
+#tip{position:fixed;z-index:60;background:#0b0814f2;border:2px solid var(--line);border-radius:6px;padding:8px 10px;max-width:240px;pointer-events:none;display:none;font-size:12px;line-height:1.5}
+/* 대화 */
+#dlgWin{left:50%;bottom:80px;transform:translateX(-50%);width:min(620px,96vw)}
+#dlgTop{display:flex;gap:12px}
+#dlgPic{width:72px;height:72px;background:#0006;border:2px solid var(--line);border-radius:6px;flex:none}
+#dlgText{flex:1;min-height:64px;font-size:14px;line-height:1.6;white-space:pre-wrap}
+#dlgBtns{display:flex;gap:6px;margin-top:10px;flex-wrap:wrap}
+#shopList{max-height:300px;overflow-y:auto;margin-top:8px}
+.shopRow{display:flex;align-items:center;gap:8px;padding:4px;border-bottom:1px solid #fff1}
+.shopRow canvas,.shopRow img{width:32px;height:32px}
+.shopRow .nm{flex:1}
+#signWin{left:50%;top:40%;transform:translate(-50%,-50%);width:min(380px,90vw);background:#5a3c22f2;border-color:#8a5a33}
+#signText{white-space:pre-wrap;font-size:15px;line-height:1.7;text-align:center;padding:8px}
+#questWin{right:10px;top:220px;width:280px}
+#helpWin{left:50%;top:50%;transform:translate(-50%,-50%);width:min(520px,94vw);line-height:1.7}
+#deathWin{left:50%;top:40%;transform:translate(-50%,-50%);text-align:center}
+/* 운영자 */
+#admin{position:fixed;right:0;top:0;bottom:0;width:380px;background:#1a1328f4;border-left:3px solid var(--line);z-index:15;display:none;flex-direction:column}
+#admin.show{display:flex}
+#admTabs{display:flex;flex-wrap:wrap;gap:3px;padding:6px;border-bottom:2px solid var(--line)}
+#admTabs button{padding:4px 6px;font-size:12px}
+#admBody{flex:1;overflow-y:auto;padding:8px 10px}
+#admBody h4{margin:12px 0 6px;color:var(--acc);font-size:13px;border-bottom:1px dashed var(--line);padding-bottom:3px}
+#admTool{padding:6px 10px;border-top:2px solid var(--line);font-size:12px;color:var(--acc2);min-height:30px}
+.pal{display:grid;grid-template-columns:repeat(auto-fill,40px);gap:4px}
+.pal .pi{width:40px;height:40px;border:2px solid #fff2;border-radius:4px;background:#0006;display:flex;align-items:center;justify-content:center;cursor:pointer;position:relative}
+.pal .pi.sel{border-color:var(--acc);box-shadow:0 0 0 2px var(--acc)}
+.pal .pi canvas,.pal .pi img{width:32px;height:32px;object-fit:contain}
+.pal .pi.tall canvas{height:36px;width:18px}
+.card{display:flex;gap:8px;align-items:center;background:#0004;border:2px solid #fff1;border-radius:6px;padding:5px;margin:4px 0}
+.card canvas,.card img{width:36px;height:36px;object-fit:contain;flex:none}
+.card .info{flex:1;min-width:0;font-size:12px}
+.card .info .s{color:var(--dim);font-size:11px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.card button{padding:3px 6px;font-size:11px}
+.form{background:#0004;border:2px solid var(--line);border-radius:6px;padding:8px;margin:6px 0}
+.form input[type=number]{width:70px}
+.form input[type=text],.form select{flex:1;min-width:0}
+.imgp{display:flex;gap:8px;align-items:flex-start}
+.imgp .pv{width:64px;height:64px;background:repeating-conic-gradient(#2a2238 0 25%,#1a1428 0 50%) 0 0/12px 12px;border:2px solid var(--line);border-radius:4px;flex:none;display:flex;align-items:center;justify-content:center}
+.imgp .pv canvas,.imgp .pv img{max-width:60px;max-height:60px;width:60px;height:60px;object-fit:contain}
+.imgp .opts{flex:1;display:flex;flex-direction:column;gap:3px;font-size:11px}
+.dropRow{display:flex;gap:4px;margin:2px 0}
+#adminLoginWin{left:50%;top:40%;transform:translate(-50%,-50%);width:300px}
+#mobile{position:fixed;inset:auto 0 0 0;height:0;z-index:12}
+.joy{position:fixed;left:30px;bottom:110px;width:110px;height:110px;border-radius:50%;background:#fff1;border:2px solid #fff3;display:none}
+.joy i{position:absolute;left:35px;top:35px;width:40px;height:40px;border-radius:50%;background:#fff4}
+.mbtn{position:fixed;right:30px;bottom:120px;width:70px;height:70px;border-radius:50%;display:none;font-size:22px}
+.mbtn.e{right:110px;bottom:90px;width:54px;height:54px;font-size:16px}
+@media (pointer:coarse){.joy,.mbtn{display:block}#chat{bottom:240px}}
+</style>
+</head>
+<body>
+<canvas id="c"></canvas>
+
+<div id="login">
+  <div class="box">
+    <h1 id="wName">픽셀 크래프트 월드</h1>
+    <div class="motd" id="motd">서버에 연결하는 중…</div>
+    <div class="small">모험가 이름</div><input id="lName" maxlength="12" placeholder="이름 (최대 12자)">
+    <div class="small">비밀 PIN (숫자 4~8자리, 다음 접속 때 같은 PIN)</div><input id="lPin" type="password" inputmode="numeric" maxlength="8" placeholder="예: 1234">
+    <div class="look">
+      <canvas id="preview" width="16" height="16"></canvas>
+      <div>
+        <div class="row"><label>피부</label><input type="color" id="cSkin" value="#f2c9a0"><label>머리</label><input type="color" id="cHair" value="#5a3a22"></div>
+        <div class="row"><label>상의</label><input type="color" id="cShirt" value="#3b7dd8"><label>하의</label><input type="color" id="cPants" value="#2c2f4a"></div>
+        <div class="row"><label>머리 모양</label><select id="cStyle"><option value="0">짧은 머리</option><option value="1">긴 머리</option><option value="2">삐죽 머리</option><option value="3">묶은 머리</option></select><button id="rnd">🎲</button></div>
+      </div>
+    </div>
+    <button class="start" id="startBtn">모험 시작!</button>
+    <div id="loginErr"></div>
+    <div class="small" style="text-align:center;margin-top:6px">WASD 이동 · 클릭/스페이스 공격 · Z X C V 스킬 · E 상호작용 · I 가방</div>
+  </div>
+</div>
+
+<div id="hud" class="hidden">
+  <div class="nm"><span id="hName"></span> <span class="small">Lv.<span id="hLv">1</span></span></div>
+  <div class="bar"><i id="hpI"></i><b id="hpT"></b></div>
+  <div class="bar exp"><i id="expI"></i><b id="expT"></b></div>
+  <div>💰 <span id="hGold">0</span> <span id="hZone" class="small"></span></div>
+  <div id="buffs"></div>
+</div>
+<div id="topbtns" class="hidden">
+  <button id="bInv" title="가방 (I)">🎒</button><button id="bQuest" title="퀘스트 (Q)">📜</button><button id="bSkill" title="스킬 (K)">📖</button><button id="bMap" title="미니맵 (M)">🗺️</button><button id="bHelp" title="도움말">❓</button><button id="bAdmin" title="제작 모드">🛠️</button>
+</div>
+<canvas id="mini" class="hidden"></canvas>
+<div id="zoneBanner"><div class="t"></div><div class="s"></div></div>
+<div id="announce"></div>
+<div id="bossbar"><div id="bossName"></div><div class="bar"><i id="bossI"></i></div></div>
+<div id="bottombar"><div id="hotbar" class="hidden"></div><div id="skillbar"></div></div>
+<div id="chat" class="hidden"><div id="log"></div><input id="chatIn" maxlength="160" placeholder="메시지 입력 후 Enter"></div>
+<div id="toasts"></div>
+<div id="tip"></div>
+
+<div class="win" id="invWin"><h3>🎒 가방 <button class="x" data-close="invWin">✕</button></h3>
+  <div id="invWrap"><div id="eqSlots"></div><div id="invGrid"></div><div id="stats"></div></div>
+  <div class="small" style="margin-top:8px">클릭: 사용/장착 · 우클릭: 버리기 · 장착칸 클릭: 해제 · 상점 열린 상태에서 클릭: 판매</div>
+</div>
+<div class="win" id="dlgWin"><h3><span id="dlgName"></span><button class="x" data-close="dlgWin">✕</button></h3>
+  <div id="dlgTop"><canvas id="dlgPic" width="16" height="16"></canvas><div id="dlgText"></div></div>
+  <div id="dlgBtns"></div><div id="shopList"></div>
+</div>
+<div class="win" id="signWin"><h3>🪧 표지판 <button class="x" data-close="signWin">✕</button></h3><div id="signText"></div></div>
+<div class="win" id="skillWin"><h3>📖 스킬 <button class="x" data-close="skillWin">✕</button></h3><div id="skillList"></div></div>
+<div class="win" id="questWin"><h3>📜 퀘스트 <button class="x" data-close="questWin">✕</button></h3><div id="questList"></div></div>
+<div class="win" id="deathWin"><h3 style="justify-content:center">💀 쓰러졌습니다</h3><div id="deathText"></div><br><button data-close="deathWin">다시 일어나기</button></div>
+<div class="win" id="helpWin"><h3>❓ 도움말 <button class="x" data-close="helpWin">✕</button></h3>
+  <b>조작</b><br>
+  WASD/방향키 이동 · 마우스 클릭 또는 스페이스 공격 · E 대화/조사/상자 열기<br>
+  I 가방 · Q 퀘스트 · K 스킬 · M 미니맵 · 1~5 퀵슬롯 · Z X C V 스킬(마우스 방향) · Enter 채팅 · 마우스 휠 확대/축소<br><br>
+  <b>팁</b><br>
+  모닥불 옆에서는 체력이 빨리 회복돼요. 밤에는 유령이 깨어나고 몬스터가 더 멀리서 알아봐요.<br>
+  보랏빛 포탈에 들어가면 어딘가로 순간이동해요. 안전 구역(마을)에서는 몬스터가 공격하지 않아요.<br><br>
+  <b>운영자</b><br>
+  🛠️ 버튼 → 운영자 비밀번호 입력 → 몬스터·아이템·NPC·스킬·캐릭터·타일·오브젝트·구역·날씨를 실시간으로 만들 수 있어요. 공격 모션, 걷기, 피격, 사망, 스킬 이펙트 같은 애니메이션도 프레임 사진을 한 장씩(또는 스트립 시트로) 올려서 만들 수 있어요. 만든 것은 접속 중인 모두에게 즉시 반영돼요.
+</div>
+<div class="win" id="adminLoginWin"><h3>🛠️ 운영자 로그인 <button class="x" data-close="adminLoginWin">✕</button></h3>
+  <input id="admPw" type="password" placeholder="운영자 비밀번호" style="width:100%"><div class="row"><button id="admPwBtn" style="flex:1">접속</button></div><div id="admPwErr" class="small" style="color:var(--red)"></div>
+</div>
+
+<div id="admin">
+  <div id="admTabs"></div>
+  <div id="admBody"></div>
+  <div id="admTool">도구 없음 — 맵 클릭은 공격</div>
+</div>
+
+<div class="joy" id="joy"><i></i></div>
+<button class="mbtn" id="mAtk">⚔️</button><button class="mbtn e" id="mE">E</button>
+
+<script src="/socket.io/socket.io.js"></script>
+<script src="art.js"></script>
+<script src="game.js"></script>
+<script src="admin.js"></script>
+</body>
+</html>
