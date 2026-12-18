@@ -25,7 +25,7 @@ Object.defineProperty(G, 'MAP', { get: () => MAP }); Object.defineProperty(G, 'm
 Object.defineProperty(G, 'TS', { get: () => TS }); Object.defineProperty(G, 'BT', { get: () => BT }); Object.defineProperty(G, 'BO', { get: () => BO });
 
 // ---------------- 화면 크기 ----------------
-function resize() { D = Math.min(2, window.devicePixelRatio || 1); cvs.width = Math.floor(innerWidth * D); cvs.height = Math.floor(innerHeight * D); TS = 16 * Math.max(1, Math.round(SCALE * D)); ctx.imageSmoothingEnabled = false; }
+function resize() { D = Math.min(4, window.devicePixelRatio || 1); cvs.width = Math.round(innerWidth * D); cvs.height = Math.round(innerHeight * D); cvs.style.width = (cvs.width / D) + 'px'; cvs.style.height = (cvs.height / D) + 'px'; TS = 16 * Math.max(1, Math.round(SCALE * D)); ctx.imageSmoothingEnabled = false; }
 addEventListener('resize', resize); resize();
 cvs.addEventListener('wheel', e => { e.preventDefault(); SCALE = clamp(SCALE + (e.deltaY < 0 ? 1 : -1), 1, 6); resize(); }, { passive: false });
 
@@ -455,7 +455,7 @@ function render(now) {
   const W = cvs.width, H = cvs.height; ctx.imageSmoothingEnabled = false;
   ctx.fillStyle = '#0a0812'; ctx.fillRect(0, 0, W, H);
   if (!MAP) return;
-  ctx.save(); if (shake > 0) ctx.translate((Math.random() - 0.5) * shake * D, (Math.random() - 0.5) * shake * D);
+  ctx.save(); if (shake > 0) ctx.translate(Math.round((Math.random() - 0.5) * shake * D), Math.round((Math.random() - 0.5) * shake * D));
   const f4 = Math.floor(now / 250), f2 = Math.floor(now / 500);
   const x0 = Math.floor(cam.x - W / 2 / TS) - 1, x1 = Math.ceil(cam.x + W / 2 / TS) + 1, y0 = Math.floor(cam.y - H / 2 / TS) - 1, y1 = Math.ceil(cam.y + H / 2 / TS) + 3;
   const ox = Math.round(cvs.width / 2 - cam.x * TS), oy = Math.round(cvs.height / 2 - cam.y * TS);
@@ -463,7 +463,7 @@ function render(now) {
   // 지형
   for (let ty = Math.max(0, y0); ty <= Math.min(MAP.H - 1, y1); ty++) for (let tx = Math.max(0, x0); tx <= Math.min(MAP.W - 1, x1); tx++) {
     const i = ty * MAP.W + tx, id = MAP.ground[i]; let im; const tov = (defs.tileOver || {})[id]; const tCustom = tov && (tov.img || (tov.anims && tov.anims.idle));
-    if (BT[id] && !tCustom) im = ART.tile(id, (ART.hashi(tx, ty, 7) * 8) | 0, id === 'swamp' || id === 'void' ? f2 : f4);
+    if (BT[id] && !tCustom) im = ART.tile(id, ART.CELLT[id] ? (tx & 3) + (ty & 3) * 4 : (ART.hashi(tx, ty, 7) * 8) | 0, id === 'swamp' || id === 'void' ? f2 : f4);
     else { const d = BT[id] ? tov : defs.tileDefs[id]; im = d ? (d.anims && d.anims.idle ? animSrc(d.anims.idle, now + (tx * 37 + ty * 91) % 400) : ART.src(d.img)) : null; if (d && +d.light) lights.push([tx + 0.5, ty + 0.5, 2, '#ffd27a']); }
     const sx = ox + tx * TS, sy = oy + ty * TS;
     if (im) ctx.drawImage(im, sx, sy, TS, TS); else { ctx.fillStyle = '#555'; ctx.fillRect(sx, sy, TS, TS); }
@@ -664,7 +664,7 @@ requestAnimationFrame(loop);
 
 // =============== MMO UI ===============
 let buildSlot = -1, lastPlace = -1, boardPid = null; G.buildMode = false;
-function toggleBuild() { G.buildMode = !G.buildMode; $('#buildbar').classList.toggle('hidden', !G.buildMode); if (G.buildMode) renderBuild(); else buildSlot = -1; }
+function toggleBuild() { G.buildMode = !G.buildMode; $('#buildbar').classList.toggle('hidden', !G.buildMode); if (G.buildMode) { renderBuild(); if (!me.admin && !defs.settings.freeBuild) toast(Object.values(defs.claims || {}).some(c => c.owner === me.key || (c.friends || []).includes(me.key)) ? '🚩 건축은 내 영토 안에서만 할 수 있어요' : '🚩 건축은 내 영토 안에서만 돼요 — 먼저 영토 깃발을 세우세요 (깃발은 영토 밖에 설치)'); } else buildSlot = -1; }
 function renderBuild() {
   if (!G.buildMode || !me) return; const el = $('#buildList'); el.innerHTML = ''; let any = false;
   if (buildSlot >= 0) { const e = me.inv[buildSlot]; const it = e && defs.items[e.id]; if (!it || (it.type !== 'block' && it.type !== 'seed')) buildSlot = -1; }
@@ -684,7 +684,13 @@ function drawBuildGhost(now) {
   const e = me.inv[buildSlot]; const it = e && defs.items[e.id]; if (!it) return; const w = screenToWorld(mouse.x, mouse.y); const tx = Math.floor(w.x), ty = Math.floor(w.y); if (tx < 0 || ty < 0 || tx >= MAP.W || ty >= MAP.H) return;
   const i = ty * MAP.W + tx; const isTile = String(it.place).startsWith('tile:'); const isSeed = it.type === 'seed';
   let ok = Math.hypot(tx + 0.5 - pos.x, ty + 0.5 - pos.y) <= 5.5 && canBuildC(tx, ty);
+  if (!me.admin && !defs.settings.freeBuild && it.type === 'block' && (BO[it.place] || defs.objDefs[it.place] || {}).kind !== 'claim' && !Object.values(defs.claims || {}).some(c => Math.abs(tx - c.x) <= c.r && Math.abs(ty - c.y) <= c.r && (c.owner === me.key || (c.friends || []).includes(me.key)))) ok = false;
   if (isSeed) ok = ok && MAP.ground[i] === 'farm' && !MAP.deco[i]; else if (!isTile) ok = ok && !MAP.deco[i] && !tDef(MAP.ground[i]).solid;
+  if ((BO[it.place] || defs.objDefs[it.place] || {}).kind === 'claim' && !me.admin) { const R0 = 5;
+    for (const sp of Object.values(defs.spawns || {})) { const cx = sp.x + 0.5, cy = sp.y + 0.5, r = (+sp.r || 4) + 1; const [px, py] = W2S(cx, cy); ctx.strokeStyle = '#ff6a8a'; ctx.setLineDash([5, 4]); ctx.lineWidth = 2 * D; ctx.beginPath(); ctx.ellipse(px, py, r * TS, r * TS, 0, 0, 7); ctx.stroke(); ctx.setLineDash([]); ctx.fillStyle = 'rgba(255,90,120,0.07)'; ctx.fill();
+      const dx = Math.max(tx - R0 - cx, 0, cx - (tx + R0 + 1)), dy = Math.max(ty - R0 - cy, 0, cy - (ty + R0 + 1)); if (Math.hypot(dx, dy) <= r) ok = false; }
+    for (const z of Object.values(defs.zones || {})) if (z.spawnTable && +z.spawnTable.max > 0 && (z.spawnTable.list || []).length) { const [zx, zy] = W2S(z.x, z.y); ctx.fillStyle = 'rgba(255,90,120,0.07)'; ctx.fillRect(zx, zy, z.w * TS, z.h * TS); if (tx + R0 >= z.x && tx - R0 < z.x + z.w && ty + R0 >= z.y && ty - R0 < z.y + z.h) ok = false; }
+    const [ax, ay] = W2S(tx - R0, ty - R0); ctx.strokeStyle = ok ? '#ffd45a' : '#ff5a6a'; ctx.setLineDash([6, 4]); ctx.strokeRect(ax, ay, (R0 * 2 + 1) * TS, (R0 * 2 + 1) * TS); ctx.setLineDash([]); }
   const im = isSeed ? ART.obj('crop1') : isTile ? ART.tile(it.place.slice(5), 0, 0) : (BO[it.place] ? ART.obj(it.place, 0) : ART.src((defs.objDefs[it.place] || {}).img));
   const sx = (tx - cam.x) * TS + cvs.width / 2, sy = (ty - cam.y) * TS + cvs.height / 2;
   ctx.globalAlpha = 0.6; if (im) { const px = TS / 16 / ((im.width || 16) > 16 && !im.naturalWidth ? ART.K : 1); const ww = isTile ? TS : im.width * px, hh = isTile ? TS : im.height * px; ctx.drawImage(im, sx + TS / 2 - ww / 2, sy + TS - hh, ww, hh); } ctx.globalAlpha = 1;

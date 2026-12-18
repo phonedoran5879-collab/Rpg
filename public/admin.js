@@ -484,14 +484,30 @@
     f.querySelectorAll('input').forEach(i => i.onchange = sync);
     f.appendChild(btn('📐 맵에서 드래그해서 만들기', () => { sync(); setTool({ type: 'zone' }, '구역: 맵에서 드래그'); })); b.appendChild(f);
     b.appendChild(h('<h4>📚 구역</h4>')); const zl = h('<div></div>'); b.appendChild(zl);
-    b.appendChild(h('<h4>👾 스폰존</h4>')); const sl = h('<div></div>'); b.appendChild(sl);
+    b.appendChild(h('<h4>👾 스폰존 — 각 스폰존의 ⚙️로 몬스터별 확률 설정</h4>'));
+    const ns = h(`<div class="row"><select class="m0" style="flex:1">${monOpts('', '')}</select></div>`); ns.appendChild(btn('➕ 스폰존 놓기', () => { const mon = ns.querySelector('.m0').value; if (!mon) return; setTool({ type: 'spawn', mon }, '스폰존: 맵 클릭 (놓은 뒤 ⚙️에서 몬스터 추가)'); })); b.appendChild(ns);
+    b.appendChild(h('<div class="small">놓은 다음 목록에서 ⚙️ 몬스터·확률 → 몬스터를 여러 개 넣고 각각 % 를 정하세요. 반경·최대 수·리젠 시간도 스폰존마다 따로예요.</div>'));
+    const sl = h('<div></div>'); b.appendChild(sl);
     G.renderList = () => {
       zl.innerHTML = ''; for (const z of Object.values(defs.zones)) { const c = h(`<div class="card"><div class="info"><b style="color:${z.color}">${esc(z.name)}</b> ${z.safe ? '🛡️' : ''}<div class="s">(${z.x},${z.y}) ${z.w}×${z.h} ${esc(z.sub || '')}${z.spawnTable && z.spawnTable.list && z.spawnTable.list.length ? ` · 👾 ${z.spawnTable.list.map(e => esc((defs.monDefs[e.mon] || {}).name || '?') + ' ' + e.chance + '%').join(', ')} (최대 ${z.spawnTable.max})` : ''}${z.fishTable && z.fishTable.length ? ' · 🎣' : ''}${z.bgm ? ' · 🎵' : ''}</div></div></div>`); c.appendChild(btn('가기', () => S.emit('adm', { op: 'tp', x: z.x + z.w / 2, y: z.y + z.h / 2 }))); c.appendChild(btn('안전 전환', () => S.emit('adm', { op: 'zone', def: Object.assign({}, z, { safe: !z.safe }) }))); c.appendChild(btn('⚙️ 리젠·낚시·음악', () => zoneEditor(z, c))); c.appendChild(btn('✕', () => S.emit('adm', { op: 'del', k: 'zones', id: z.id }), 'danger')); zl.appendChild(c); }
-      sl.innerHTML = ''; for (const s of Object.values(defs.spawns)) { const m = defs.monDefs[s.mon]; const c = h(`<div class="card"><div class="info"><b>${m ? esc(m.name) : '?'}</b><div class="s">(${s.x},${s.y}) 반경 ${s.r} · 최대 ${s.max} · ${s.respawn}초</div></div></div>`); if (m) c.prepend(G.iconCanvas(m.img, 36, 'mon')); c.appendChild(btn('가기', () => S.emit('adm', { op: 'tp', x: s.x + 0.5, y: s.y + 0.5 }))); c.appendChild(btn('✕', () => S.emit('adm', { op: 'del', k: 'spawns', id: s.id }), 'danger')); sl.appendChild(c); }
+      sl.innerHTML = ''; for (const s of Object.values(defs.spawns)) { const m = defs.monDefs[s.mon]; const L = s.list && s.list.length ? s.list : [{ mon: s.mon, chance: 100 }]; const tot = L.reduce((a, e) => a + +e.chance, 0) || 1;
+        const c = h(`<div class="card"><div class="info"><b>${esc(s.name || (L.length > 1 ? '혼합 스폰존' : (m ? m.name : '?')))}</b><div class="s">${L.map(e => esc((defs.monDefs[e.mon] || {}).name || '?') + ' ' + (e.chance / tot * 100).toFixed(0) + '%').join(' · ')}</div><div class="s">(${s.x},${s.y}) 반경 ${s.r} · 최대 ${s.max} · ${s.respawn}초</div></div></div>`); if (m) c.prepend(G.iconCanvas(m.img, 36, 'mon')); c.appendChild(btn('⚙️ 몬스터·확률', () => spawnEditor(s, c))); c.appendChild(btn('가기', () => S.emit('adm', { op: 'tp', x: s.x + 0.5, y: s.y + 0.5 }))); c.appendChild(btn('✕', () => S.emit('adm', { op: 'del', k: 'spawns', id: s.id }), 'danger')); sl.appendChild(c); }
     };
     G.renderList();
   }
 
+  function spawnEditor(sp, card) {
+    const old = card.nextSibling; if (old && old.classList && old.classList.contains('zed')) { old.remove(); return; }
+    const L = sp.list && sp.list.length ? sp.list : [{ mon: sp.mon, chance: 100 }];
+    const box = h(`<div class="form zed" style="border:1px solid #ff6a8a;margin:-4px 0 8px"><div class="row"><label>이름</label><input type="text" class="nm" value="${esc(sp.name || '')}" placeholder="예: 늪지 둥지"></div><b>👾 이 스폰존에서 나올 몬스터와 확률</b><div class="sp"></div><div class="small sum"></div>
+      <div class="row"><label>반경</label><input type="number" class="r" value="${sp.r}" style="width:50px"><label>동시 최대</label><input type="number" class="mx" value="${sp.max}" style="width:50px"><label>리젠(초)</label><input type="number" class="rs" value="${sp.respawn}" style="width:55px"></div></div>`);
+    const ed = rowsEditor(L.map(e => ({ id: e.mon, chance: e.chance })), sel => monOpts(sel, '(몬스터)'), [{ k: 'chance', l: '%', d: 50, w: 55, step: 0.1 }], '+ 몬스터'); box.querySelector('.sp').appendChild(ed);
+    const sum = () => { const v = ed.value(); const t = v.reduce((a, e) => a + e.chance, 0); box.querySelector('.sum').textContent = v.length ? '실제 확률: ' + v.map(e => `${(defs.monDefs[e.id] || {}).name} ${t ? (e.chance / t * 100).toFixed(1) : 0}%`).join(' · ') + (Math.abs(t - 100) > 0.01 ? ` (합계 ${+t.toFixed(2)}% → 비율로 계산)` : '') : '몬스터를 하나 이상 넣어 주세요'; };
+    for (const ev of ['input', 'change']) ed.addEventListener(ev, sum); ed.addEventListener('click', () => setTimeout(sum, 0)); sum();
+    box.appendChild(btn('💾 저장', () => { const list = ed.value().map(e => ({ mon: e.id, chance: e.chance })).filter(e => e.chance > 0); if (!list.length) return G.toast('몬스터를 하나 이상 넣어 주세요'); S.emit('adm', { op: 'spawn', def: { id: sp.id, name: box.querySelector('.nm').value, mon: list[0].mon, list, x: sp.x, y: sp.y, r: box.querySelector('.r').value, max: box.querySelector('.mx').value, respawn: box.querySelector('.rs').value } }); }));
+    box.appendChild(btn('📍 위치 옮기기', () => setTool({ type: 'spawnMove', sp }, '스폰존 새 위치: 맵 클릭')));
+    card.after(box);
+  }
   function zoneEditor(z, card) {
     const old = card.nextSibling; if (old && old.classList && old.classList.contains('zed')) { old.remove(); return; }
     const T = z.spawnTable || { list: [], max: 6, respawn: 12 };
@@ -521,7 +537,7 @@
     b.appendChild(h('<h4>🌍 살아있는 세계</h4>')); const wi = defs.world || {};
     const pv = h(`<div class="row"><label>PvP</label><select>${opt('flag', '⚔️ 각자 켜고 끄기 (P키)', st.pvp === 'flag' || !st.pvp)}${opt('off', '끔', st.pvp === 'off')}${opt('zone', 'PvP 구역에서만', st.pvp === 'zone')}${opt('on', '안전 구역 밖 전부 (강제)', st.pvp === 'on')}</select><label>작물 단계(초)</label><input type="number" class="ct" value="${st.cropTime || 60}" style="width:55px"></div>`); pv.appendChild(btn('적용', () => S.emit('adm', { op: 'settings', s: { pvp: pv.querySelector('select').value, cropTime: pv.querySelector('.ct').value } }))); b.appendChild(pv);
     const rg2 = h(`<div class="row"><label>자원 재생 시간 ×</label><input type="number" class="rm" value="${st.regrowMul || 1}" step="0.1" style="width:55px"></div>`); rg2.appendChild(btn('적용', () => S.emit('adm', { op: 'settings', s: { regrowMul: rg2.querySelector('.rm').value } }))); b.appendChild(rg2); b.appendChild(h('<div class="small">재생 시간 0.5 = 두 배 빨리 다시 자람</div>'));
-    const rm = h(`<div class="row"><label>몬스터 리젠 시간 ×</label><input type="number" class="rm" value="${st.respawnMul != null ? st.respawnMul : 0.7}" step="0.05" style="width:55px"></div>`); rm.appendChild(btn('적용', () => S.emit('adm', { op: 'settings', s: { respawnMul: rm.querySelector('.rm').value } }))); b.appendChild(rm); b.appendChild(h('<div class="small">기본 0.7 (스폰존·구역에 적은 리젠 시간의 70%). 낮을수록 빨리 다시 나와요.</div>'));
+    const rm = h(`<div class="row"><label>몬스터 리젠 시간 ×</label><input type="number" class="rm" value="${st.respawnMul != null ? st.respawnMul : 0.7}" step="0.05" style="width:55px"></div>`); rm.appendChild(btn('적용', () => S.emit('adm', { op: 'settings', s: { respawnMul: rm.querySelector('.rm').value } }))); const fb = h(`<div class="row"><label><input type="checkbox" ${st.freeBuild ? '' : 'checked'}> 🚩 건축은 자기 영토 안에서만 (끄면 어디서나 건축)</label></div>`); fb.querySelector('input').onchange = e => S.emit('adm', { op: 'settings', s: { freeBuild: !e.target.checked } }); b.appendChild(fb); const mc = h(`<div class="row"><label>🚩 1인당 영토 수</label><input type="number" class="mc" value="${st.maxClaims != null ? st.maxClaims : 1}" min="0" style="width:50px"></div>`); mc.appendChild(btn('적용', () => S.emit('adm', { op: 'settings', s: { maxClaims: mc.querySelector('.mc').value } }))); b.appendChild(mc); b.appendChild(rm); b.appendChild(h('<div class="small">기본 0.7 (스폰존·구역에 적은 리젠 시간의 70%). 낮을수록 빨리 다시 나와요.</div>'));
     b.appendChild(h('<h4>🎵 배경음악</h4>'));
     const bm = h(`<div class="form">${[['bgmDay', '☀️ 낮 필드'], ['bgmNight', '🌙 밤'], ['bgmVillage', '🏠 안전 구역(마을)'], ['bgmInvasion', '🔥 침공'], ['bgmBoss', '👑 보스 근처']].map(([k, n]) => `<div class="row"><label style="width:120px">${n}</label><select class="${k}" style="flex:1">${musicOpts(st[k], '(기본 곡)')}</select></div>`).join('')}</div>`);
     bm.appendChild(btn('💾 음악 설정 저장', () => { const o = {}; for (const k of ['bgmDay', 'bgmNight', 'bgmVillage', 'bgmInvasion', 'bgmBoss']) o[k] = bm.querySelector('.' + k).value; S.emit('adm', { op: 'settings', s: o }); })); b.appendChild(bm);
@@ -622,6 +638,7 @@
           G.toast('🌀 포탈 연결 완료!'); setTool(null); return; }
       case 'npc': S.emit('adm', { op: 'npcMove', id: t.id, x: p.x, y: p.y }); setTool(null); return;
       case 'spawn': S.emit('adm', { op: 'spawn', def: { mon: t.mon, x: p.x, y: p.y, r: spawnCfg.r, max: spawnCfg.max, respawn: spawnCfg.respawn } }); G.toast('📍 스폰존 생성'); return;
+      case 'spawnMove': { const sp = t.sp; S.emit('adm', { op: 'spawn', def: Object.assign({}, sp, { x: p.x, y: p.y }) }); G.toast('📍 스폰존 이동'); setTool(null); return; }
       case 'summon': S.emit('adm', { op: 'summon', mon: t.mon, x: w.x, y: w.y, n: spawnCfg.n }); return;
       case 'zone': drag = { a: p, b: p, kind: 'zone' }; return;
       case 'pjRect': drag = { a: p, b: p, kind: 'zone', pj: 1 }; return;
