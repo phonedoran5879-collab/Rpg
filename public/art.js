@@ -549,7 +549,12 @@ const ART = (() => {
       // 털 결: 짧은 선을 방향대로 흩뿌림 (해당 부품 위에만)
       strands(sh, dir, n, cols, len = 3, seed = 1) { const [bx0, by0, bx1, by1] = sh.b; for (let k = 0; k < n; k++) { const x = bx0 + hashi(k, seed, 31) * (bx1 - bx0), y = by0 + hashi(k, seed, 32) * (by1 - by0); if (!sh.f(x, y)) continue; const c = cols[k % cols.length]; for (let t = 0; t < len; t++) { const X = x + Math.cos(dir) * t, Y = y + Math.sin(dir) * t; if (sh.f(X, Y)) put(X, Y, c); } } return S; },
       eye(x, y, iris, o = {}) { const w = o.w || 2, h = o.h || 2; S.px(x - 1, y - 1, '#120a16', w + 2, h + 2); S.px(x, y, iris, w, h); if (o.pupil) S.px(x + w - 1, y, '#120a16', 1, h); S.px(x, y, '#ffffff'); if (o.brow) S.line([[x - 1, y - 2 + (o.brow > 0 ? 0 : 1)], [x + w, y - 2 + (o.brow > 0 ? 1 : 0)]], '#120a16'); return S; },
-      canvas(keepAlpha) { const [c, x] = cv(W, H); x.putImageData(new ImageData(A, W, H), 0, 0); return OLc(c, keepAlpha); },
+      // 테두리 빛(왼쪽 위 따뜻하게) + 그늘(오른쪽 아래 보랏빛) + 오목한 곳 그늘
+      rim(k = 1) { const B = new Uint8ClampedArray(A); const op = (x, y) => x >= 0 && y >= 0 && x < W && y < H && B[(y * W + x) * 4 + 3] > 0;
+        for (let y = 0; y < H; y++) for (let x = 0; x < W; x++) { const i = (y * W + x) * 4; if (!B[i + 3]) continue; const up = !op(x, y - 1), lf = !op(x - 1, y), dn = !op(x, y + 1), rt = !op(x + 1, y);
+          let t = 0, to = null; if ((up || lf) && !(dn || rt)) { t = 0.28 * k; to = [255, 244, 214]; } else if (dn || rt) { t = 0.22 * k; to = [23, 12, 38]; } else if (!op(x - 1, y - 1) && !up && !lf) { t = 0.12 * k; to = [255, 244, 214]; }
+          if (to) for (let c = 0; c < 3; c++) A[i + c] = B[i + c] + (to[c] - B[i + c]) * t; } return S; },
+      canvas(keepAlpha) { S.rim(); const [c, x] = cv(W, H); x.putImageData(new ImageData(A, W, H), 0, 0); return OLc(c, keepAlpha); },
     };
     return S;
   }
@@ -726,8 +731,36 @@ const ART = (() => {
         wing(45, 21, 1, C('#a8303c'), 0); break; }
       default: return null;
     }
-    return S.canvas(id === 'ghost');
+    monDetail(S, id, ph); return S.canvas(id === 'ghost');
   }
+  function monDetail(S, id, ph) { const { ell, cap, poly, U, sub } = shp; const C = h => P7(h);
+    switch (id) {
+      case 'slime': { const sq = ph ? 1.4 : 0; S.part(ell(13.5, 25 + sq * 0.5, 2, 2), C('#d8a830'), { R: 1.5, v: -0.12, line: false, shadow: false }); S.px(13, 24.5 + sq * 0.5, '#f8e080');
+        for (const [bx, by, r] of [[20, 13, 1.2], [8, 21, 1], [23, 20, 0.8], [17, 9, 0.7]]) { for (let a = 0; a < 6.28; a += 0.5) S.px(bx + Math.cos(a) * r, by + sq + Math.sin(a) * r, C('#3fc25c')[5]); S.px(bx - r * 0.5, by + sq - r * 0.5, '#ffffff'); }
+        S.part(ell(28, 25 + sq * 0.4, 1.2, 2.2), C('#3fc25c'), { R: 1, line: false }); break; }
+      case 'wolf': { S.line([[31, 7.6], [33.6, 11.6]], '#d06a7a'); S.line([[30.4, 8.4], [31.4, 8]], '#d06a7a');
+        for (let k = 0; k < 4; k++) S.px(33.6 + k * 1.1, 15.8, k % 2 ? '#f4f0e0' : '#ffffff'); S.px(34, 16.6, '#ffffff'); S.px(36.2, 16.6, '#ffffff');
+        for (const fx of [8, 12.5, 24.5, 28]) { S.px(fx, 30.6, '#e8e4d8'); S.px(fx + 1.4, 30.6, '#e8e4d8'); }
+        S.part(ell(29.5, 5.6, 2.2, 1.4, { jag: 0.5, lobes: 4 }), C('#7a808e'), { R: 1, tex: 'fur', line: false }); break; }
+      case 'goblin': { for (let a = 0; a < 6.28; a += 0.7) S.px(3.5 + Math.cos(a) * 1.2, 11.5 + Math.sin(a) * 1.2, '#ffd23a');
+        S.part(ell(20, 22.6, 1.8, 1.6), C('#6a4426'), { R: 1, tex: 'bark' }); S.px(19.5, 21.6, '#e0c070');
+        for (const yy of [17.2, 18.4]) S.line([[21.5, yy], [23, yy + 0.8]], '#e8e0c8'); S.part(ell(16.8, 11.2, 0.8, 0.8), C('#4a8a3a'), { R: 1, line: false, shadow: false });
+        S.line([[12, 7], [14, 6.4]], '#2a3a1a'); break; }
+      case 'skeleton': { const helm = sub(ell(15.5, 6.2, 7, 5.2), poly([[0, 7.2], [32, 7.2], [32, 32], [0, 32]])); S.part(helm, C('#7a8088'), { R: 2, gloss: 1, tex: 'rock' }); S.part(poly([[15, 0.5], [16, 0.5], [16.2, 2.5], [14.8, 2.5]]), C('#c8303a'), { R: 1 });
+        for (const rx of [10, 13, 18, 21]) S.px(rx, 6.4, '#c8ccd4'); S.line([[12, 3], [13.6, 4.6]], C('#4a4f57')[1]);
+        S.part(poly([[11, 14.5], [20, 14.5], [19, 17], [17, 16.2], [15, 18.5], [13, 16.6], [11.6, 17.5]]), C('#7a2a3a'), { R: 1.5, tex: 'cloth', v: -0.05 }); break; }
+      case 'bat': { for (const ex of [11, 21]) S.part(ell(ex, 5.5, 1.2, 1, { jag: 0.4 }), C('#5e3c86'), { R: 1, tex: 'fur', line: false }); S.px(15.5, 17.5, '#9ad8ff'); break; }
+      case 'ghost': { const a = ph ? 1 : -1; for (let k = 0; k < 5; k++) { const lx = 20 + k * 1.6 + a * k * 0.3, ly = 26 + k * 1.1; S.px(lx, ly, k % 2 ? '#5a5f6c' : '#8a909c'); S.px(lx + 0.8, ly, '#3a3e46'); } S.part(ell(28.5, 31, 1.6, 1), C('#5a5f6c'), { R: 1 });
+        S.part(ell(16, 7, 2.6, 1.2), C('#ffffff'), { R: 1, line: false, shadow: false, v: 0.2 }); break; }
+      case 'mushroom': { const hop = ph ? -1.5 : 0; S.part(U(cap([[16, 5 + hop], [16, 2 + hop]], [0.6, 0.4]), ell(15, 2.5 + hop, 1.6, 0.8, { rot: -0.4 }), ell(17.4, 2 + hop, 1.6, 0.8, { rot: 0.4 })), C('#4ab83a'), { R: 1 });
+        for (const [mx, my] of [[24, 7], [7, 11]]) { S.part(cap([[mx, my + hop], [mx, my + 2 + hop]], [0.5, 0.5]), C('#efe2c8'), { R: 1 }); S.part(ell(mx, my + hop, 1.6, 1.1), C('#8a5a33'), { R: 1, gloss: 1 }); } break; }
+      case 'snake': { for (let k = 0; k < 3; k++) S.part(ell(2.5 - k * 0.6, 25.5 - k * 1.6, 1.3, 0.9), C('#d8c08a'), { R: 1 }); break; }
+      case 'imp': { const g2 = ph ? '#fff2a0' : '#ffb030'; for (const dx of [23.5, 26, 28.5]) S.px(dx, 0 - ph, g2); S.part(poly([[10.5, 21], [20.5, 21], [20.5, 22.6], [10.5, 22.6]]), C('#3a1428'), { R: 1 }); S.px(15, 21.4, '#ffd23a', 2, 1); break; }
+      case 'dragon': { S.px(70, 13, '#ffe08a'); S.px(71, 12.5, '#ffb03a');
+        S.part(ell(35, 37, 6, 2.6), C('#ffb03a'), { R: 2, k: 0.2, line: false, shadow: false, v: -0.2 }); break; }
+      case 'golem': { for (const [rx, ry] of [[30, 26], [34, 26], [32, 22]]) S.px(rx, ry, '#9af6ff'); break; }
+    } }
+
   function makeMon(id, fr) {
     { const m2 = makeMon2(id, fr); if (m2) return m2; }
     const B = (w, h) => dhCanvas(w * K, h * K); let c, x, p;
@@ -1002,6 +1035,8 @@ const ART = (() => {
       const posts = inn ? [x0, x0 + 64, mid - 4, x1 - 64 - 8, x1 - 8] : [x0, x0 + 52, x1 - 52 - 8, x1 - 8]; for (const px2 of posts) S.part(R(px2, wallTop, 8, wallBot - 12 - wallTop), BM, { R: 2, tex: 'bark' });
       const beams = inn ? [wallTop, wallTop + 70, wallTop + 74] : [wallTop, wallTop + 44]; for (const by of beams) S.part(R(x0, by, x1 - x0, 6), BM, { R: 2, tex: 'bark' });
       for (const [a, b, c2, d] of inn ? [[x0 + 8, wallTop + 6, x0 + 64, wallTop + 70], [x1 - 64, wallTop + 6, x1 - 8, wallTop + 70]] : [[x0 + 8, wallTop + 6, x0 + 52, wallTop + 44], [x1 - 52, wallTop + 6, x1 - 8, wallTop + 44]]) S.part(poly([[a, d - 3], [a + 4, d], [c2, b + 3], [c2 - 4, b]]), BM, { R: 2, tex: 'bark' }); }
+    // 벽 아래 때·이끼
+    for (let y = wallBot - 20; y < wallBot - 12; y++) for (let x = x0; x < x1; x++) if (hashi(x, y, 7) < (y - (wallBot - 20)) / 10) S.darken(x, y, 0.18);
     // 처마 그림자
     for (let y = wallTop; y < wallTop + 10; y++) for (let x = x0; x < x1; x++) S.darken(x, y, 0.42 * (1 - (y - wallTop) / 10));
     // 창문
@@ -1013,6 +1048,11 @@ const ART = (() => {
     const wy0 = wallTop + 18; const winW = 22, winH = 22;
     if (inn) { for (const wx of [x0 + 26, x0 + 82, x1 - 108, x1 - 48]) { win(wx, wallTop + 14, winW, winH); } for (const wx of [x0 + 26, x1 - 48]) win(wx, wallTop + 92, winW, winH); }
     else for (const wx of [x0 + 22, x1 - 22 - winW]) win(wx, wy0, winW, winH);
+    // 창문 커튼
+    const curtains = (wx, wy, ww, wh) => { const CL = C(kind === 'house2' ? '#f0e0f0' : '#f4e8d8'); S.part(poly([[wx, wy], [wx + 7, wy], [wx, wy + wh * 0.7]]), CL, { R: 1, k: 0.4, line: false }); S.part(poly([[wx + ww, wy], [wx + ww - 7, wy], [wx + ww, wy + wh * 0.7]]), CL, { R: 1, k: 0.4, line: false }); };
+    if (inn) { for (const wx of [x0 + 26, x0 + 82, x1 - 108, x1 - 48]) curtains(wx, wallTop + 14, winW, winH); } else for (const wx of [x0 + 22, x1 - 22 - winW]) curtains(wx, wy0, winW, winH);
+    // 담쟁이 (왼쪽 모서리)
+    if (kind !== 'house3') { const vx = x0 + 3; for (let k = 0; k < 9; k++) { const yy = wallBot - 14 - k * 7, xx = vx + Math.sin(k * 1.3) * 4; S.part(ell(xx, yy, 3.6 - k * 0.15, 2.8, { jag: 0.45, lobes: 5, seed: k }), C(k % 2 ? '#3f9a44' : '#2e7a3a'), { R: 1.5, tex: 'fur', line: false }); } S.line([[vx, wallBot - 12], [vx + 2, wallBot - 70]], C('#5a3a1e')[2]); }
     // 문
     const dw = inn ? 40 : 30, dh = inn ? 56 : 52, dx0 = mid - dw / 2, dy0 = wallBot - 12 - dh;
     S.part(U(R(dx0 - 4, dy0 + 6, dw + 8, dh - 6), ell(mid, dy0 + 6, dw / 2 + 4, 9)), BM, { R: 2, tex: 'bark' });
@@ -1046,6 +1086,10 @@ const ART = (() => {
     // 굴뚝 + 연기
     const chs = inn ? [x0 + 52, x1 - 72] : [x1 - 62]; for (const chx of chs) { const chy = ry0 - 14; S.part(R(chx, chy, 18, 42), C('#8a7a6a'), { R: 3, tex: 'rock' }); for (let y = chy + 6; y < chy + 40; y += 6) S.line([[chx, y], [chx + 18, y]], C('#5a5048')[2]); S.part(R(chx - 2, chy - 2, 22, 6), C('#6e747d'), { R: 2, tex: 'rock' });
       for (let k = 0; k < 3; k++) { const p = ((f + k) % 4) / 4; S.part(ell(chx + 9 + Math.sin(p * 6 + k) * 3, chy - 8 - p * 18 - k * 4, 3 + p * 3, 2.6 + p * 2.4), C('#d8d8e4'), { R: 2, k: 0.3, v: 0.05 - p * 0.15, line: false, shadow: false }); } }
+    // 지붕 이끼
+    for (const [mx, my, mr] of [[x0 + 48, eave - 14, 9], [x1 - 70, ry0 + 30, 6], [mid + 30, eave - 8, 7]]) S.part(ell(mx, my, mr, mr * 0.45, { jag: 0.45, lobes: 6, seed: mx }), C(kind === 'house3' ? '#7a8a3a' : '#5a8a3a'), { R: 2, tex: 'fur', line: false, v: -0.05 });
+    // 문 옆 벤치
+    if (!inn) { const bx = dx0 + dw + 20; S.part(R(bx, wallBot - 13, 3, 9), C('#5a3a22'), { R: 1 }); S.part(R(bx + 23, wallBot - 13, 3, 9), C('#5a3a22'), { R: 1 }); S.part(R(bx - 2, wallBot - 17, 30, 5), C('#8a5a33'), { R: 2, tex: 'bark' }); }
     // 화분 · 나무통 (문 옆)
     S.part(U(R(dx0 - 26, wallBot - 18, 14, 14), ell(dx0 - 19, wallBot - 18, 7, 2)), C('#8a5a33'), { R: 3, tex: 'bark' }); S.part(ell(dx0 - 19, wallBot - 24, 8, 6, { jag: 0.3, lobes: 7 }), C('#3f9a44'), { R: 3, tex: 'fur' }); for (const [px2, py2] of [[-23, -26], [-16, -27], [-19, -22]]) S.part(ell(dx0 + px2, wallBot + py2, 1.6, 1.6), C('#ff6a8a'), { R: 1, line: false });
     return S.canvas(false);

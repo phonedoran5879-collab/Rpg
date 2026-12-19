@@ -445,6 +445,7 @@ function normalizeWorld(w) {
   if ((w.ver || 1) < 4) seedQuests(w);
   if ((w.ver || 1) < 5) seedV5(w);
   if ((w.ver || 1) < 6) seedV6(w);
+  w.qglobal = w.qglobal || {};
   if (w.W < BIG_W && !w.noExpand) { expandWorld(w, BIG_W, BIG_H); w.expanded = Date.now(); }
   if (!w.settings.pvp) w.settings.pvp = 'flag'; if (w.settings.maxClaims == null) w.settings.maxClaims = 1; if (w.items.it_b_flag) w.items.it_b_flag.desc = String(w.items.it_b_flag.desc || '').replace(/\(최대 \d+개?\)/, '(1인 1개)'); if (w.settings.respawnMul == null) w.settings.respawnMul = 0.7;
   return w;
@@ -511,7 +512,7 @@ function stats(s) {
 }
 function meData(s) {
   const p = s.p; const st = stats(s); s.st = st;
-  return { name: p.name, x: s.x, y: s.y, lv: p.lv, exp: p.exp, need: needExp(p.lv), hp: p.hp, gold: p.gold, inv: p.inv, eq: p.eq, quests: p.quests, opened: p.opened, look: p.look, st, admin: s.admin, god: s.god, buffs: s.buffs, skills: p.skills, skin: p.skin, cds: s.cds, karma: p.karma || 0, pvp: p.pvp ? 1 : 0, mastery: p.mastery || {}, known: p.known || [], food: s.food && s.food.until > Date.now() ? s.food : null, crafting: s.crafting ? { name: s.crafting.name, t0: s.crafting.t0, t1: s.crafting.t1 } : null, fishing: s.fishing ? { t0: s.fishing.t0, t1: s.fishing.t1 } : null, outlaw: p.outlaw || 0, bounty: p.bounty || 0, home: p.home || null, kills: p.kills || 0, contrib: p.contrib || 0, key: s.key };
+  return { qi: questInfo(p), title: p.title || '', titles: p.titles || [], name: p.name, x: s.x, y: s.y, lv: p.lv, exp: p.exp, need: needExp(p.lv), hp: p.hp, gold: p.gold, inv: p.inv, eq: p.eq, quests: p.quests, opened: p.opened, look: p.look, st, admin: s.admin, god: s.god, buffs: s.buffs, skills: p.skills, skin: p.skin, cds: s.cds, karma: p.karma || 0, pvp: p.pvp ? 1 : 0, mastery: p.mastery || {}, known: p.known || [], food: s.food && s.food.until > Date.now() ? s.food : null, crafting: s.crafting ? { name: s.crafting.name, t0: s.crafting.t0, t1: s.crafting.t1 } : null, fishing: s.fishing ? { t0: s.fishing.t0, t1: s.fishing.t1 } : null, outlaw: p.outlaw || 0, bounty: p.bounty || 0, home: p.home || null, kills: p.kills || 0, contrib: p.contrib || 0, key: s.key };
 }
 function pushMe(s) { const so = io.sockets.sockets.get(s.sid); if (so) so.emit('me', meData(s)); }
 function toast(s, msg, color) { const so = io.sockets.sockets.get(s.sid); if (so) so.emit('toast', { msg, color }); }
@@ -533,7 +534,7 @@ function hurtPlayer(s, raw, srcName, by) {
   const dmg = Math.max(1, Math.round(raw * (0.85 + Math.random() * 0.3) - st.def * 0.5));
   s.p.hp -= dmg; s.lastHurt = Date.now(); fx({ t: 'dmg', x: s.x, y: s.y - 0.6, v: dmg, c: '#ff5a5a' });
   if (s.p.hp <= 0) {
-    const lost = Math.floor(s.p.gold * 0.1); s.p.gold -= lost; s.p.hp = st.mhp; s.p.deaths = (s.p.deaths || 0) + 1;
+    const lost = Math.floor(s.p.gold * 0.1); s.p.gold -= lost; s.p.hp = st.mhp; s.p.deaths = (s.p.deaths || 0) + 1; for (const [n0, q0] of allQuests()) if (q0.failDeath && s.p.quests[q0.id] && !s.p.quests[q0.id].done) failQuest(s, q0, '쓰러짐'); questEvent(s, 'die', () => true);
     if (by) onPlayerKill(by, s);
     for (const m of mons.values()) if (m.target === s.sid) { const md = world.monDefs[m.d]; if (md) { m.hp = +md.hp; fx({ t: 'heal', x: m.x, y: m.y - 0.6 * (+md.size || 1), v: 'MAX' }); } m.target = null; if (!m.inv) m.returning = true; }
     const h = s.p.home; const hb = h && world.deco[h.y * world.W + h.x] === 'bed';
@@ -569,7 +570,7 @@ function killMonster(m, s) {
   const g = Math.round((+d.gold || 0) * (0.6 + Math.random() * 0.8) * (+S.goldMul || 1));
   if (g > 0) { s.p.gold += g; fx({ t: 'gold', x: m.x, y: m.y - 0.3, v: g }); }
   for (const dr of d.drops || []) if (world.items[dr.item] && Math.random() < (+dr.chance || 0) * (+S.dropMul || 1) * bf.drop) dropItem(dr.item, 1, m.x, m.y);
-  questEvent(s, 'kill', o => o.mon === m.d);
+  { const md0 = world.monDefs[m.d] || {}; questEvent(s, 'kill', o => (!o.mon || o.mon === m.d) && (!o.boss || +md0.boss)); }
   if (d.boss) { io.emit('chat', { sys: 1, text: `👑 ${s.p.name} 님이 보스 [${d.name}]을(를) 쓰러뜨렸습니다!` }); chron('👑', `${s.p.name} 님이 보스 [${d.name}]을(를) 쓰러뜨렸다.`); }
   pushMe(s);
 }
@@ -709,7 +710,7 @@ function slowTick() {
 }
 function broadcastState() {
   const wt = worldTime(); const nowB = Date.now();
-  const P = [...sessions.values()].map(s => [s.sid, s.p.name, +s.x.toFixed(2), +s.y.toFixed(2), s.dir, s.moving ? 1 : 0, s.p.hp, (s.st || stats(s)).mhp, s.p.lv, s.p.look, s.p.eq.weapon || '', s.admin ? 1 : 0, s.atkT || 0, s.p.skin || '', s.castT || 0, s.castSk || '', (s.p.outlaw || 0) > nowB ? 1 : 0, s.p.karma || 0, s.p.pvp ? 1 : 0]);
+  const P = [...sessions.values()].map(s => [s.sid, s.p.name, +s.x.toFixed(2), +s.y.toFixed(2), s.dir, s.moving ? 1 : 0, s.p.hp, (s.st || stats(s)).mhp, s.p.lv, s.p.look, s.p.eq.weapon || '', s.admin ? 1 : 0, s.atkT || 0, s.p.skin || '', s.castT || 0, s.castSk || '', (s.p.outlaw || 0) > nowB ? 1 : 0, s.p.karma || 0, s.p.pvp ? 1 : 0, s.p.title || '']);
   for (const s of sessions.values()) {
     const so = io.sockets.sockets.get(s.sid); if (!so) continue; const R = 30;
     const M = []; for (const m of mons.values()) if (Math.abs(m.x - s.x) < R && Math.abs(m.y - s.y) < R) M.push([m.id, m.d, +m.x.toFixed(2), +m.y.toFixed(2), m.hp, m.dir, m.mv, m.target ? 1 : 0, m.atkShow || 0, m.skShow || 0]);
@@ -724,22 +725,78 @@ setInterval(slowTick, 1000);
 
 // ================= 퀘스트 시스템 =================
 // 목표 종류: kill(몬스터 처치) · item(아이템 모으기/제출) · talk(NPC와 대화) · visit(장소 방문) · level(레벨 달성)
-const Q_TYPES = ['kill', 'item', 'talk', 'visit', 'level'];
+// ===== 퀘스트 v2 — 목표 23종 · 조건 · 시간제한 · 선택 보상 · 연계 · 서버 공동 퀘스트 =====
+const Q_TYPES = ['kill', 'item', 'talk', 'visit', 'zone', 'level', 'harvest', 'craft', 'fish', 'build', 'use', 'buy', 'sell', 'gold', 'pvp', 'equip', 'skill', 'karma', 'deliver', 'quest', 'mastery', 'die', 'spend'];
+const Q_STATUS = { item: 1, level: 1, gold: 1, equip: 1, karma: 1, quest: 1, mastery: 1, spend: 1 };
+const Q_ONCE = { talk: 1, visit: 1, zone: 1, deliver: 1 };
 function cleanQuest(q, i, npcId) {
-  q = q || {}; const R = q.rewards || {};
-  return { id: str(q.id, 40) || `${npcId}_q${i}_${crypto.randomBytes(2).toString('hex')}`, title: str(q.title, 40) || '부탁', text: str(q.text, 400), prog: str(q.prog, 300), doneText: str(q.doneText, 300),
-    req: { lv: num((q.req || {}).lv, 1, 1, 999), after: str((q.req || {}).after, 40) },
-    objs: (q.objs || []).slice(0, 8).map(o => ({ type: Q_TYPES.includes(o.type) ? o.type : 'kill', mon: str(o.mon), item: str(o.item), npc: str(o.npc), n: num(o.n, 1, 1, 99999), take: o.take ? 1 : 0, x: num(o.x, 0, 0, 999) | 0, y: num(o.y, 0, 0, 999) | 0, r: num(o.r, 3, 1, 50), lv: num(o.lv, 1, 1, 999), label: str(o.label, 40) })),
-    rewards: { items: (R.items || []).slice(0, 8).map(e => ({ id: str(e.id), n: num(e.n, 1, 1, 999) })).filter(e => world.items[e.id]), gold: num(R.gold, 0, 0, 1e8), exp: num(R.exp, 0, 0, 1e8), karma: num(R.karma, 0, -100, 100), skill: world.skills[R.skill] ? R.skill : '', skin: world.skins[R.skin] ? R.skin : '' },
-    repeat: q.repeat ? 1 : 0 };
+  q = q || {}; const R = q.rewards || {}; const Rq = q.req || {};
+  const items = a => (a || []).slice(0, 8).map(e => ({ id: str(e.id), n: num(e.n, 1, 1, 999) })).filter(e => world.items[e.id]);
+  return { id: str(q.id, 40) || `${npcId}_q${i}_${crypto.randomBytes(2).toString('hex')}`, title: str(q.title, 40) || '부탁', text: str(q.text, 600), prog: str(q.prog, 300), doneText: str(q.doneText, 300), failText: str(q.failText, 200),
+    cat: ['main', 'side', 'daily', 'event', 'hunt', 'craft'].includes(q.cat) ? q.cat : 'side', icon: str(q.icon, 4),
+    req: { lv: num(Rq.lv, 1, 1, 999), maxLv: num(Rq.maxLv, 0, 0, 999) | 0, after: str(Rq.after, 40), notAfter: str(Rq.notAfter, 40), karmaMin: num(Rq.karmaMin, -9999, -9999, 9999), karmaMax: num(Rq.karmaMax, 9999, -9999, 9999), item: str(Rq.item), skill: str(Rq.skill), fee: num(Rq.fee, 0, 0, 1e8), pvp: Rq.pvp ? 1 : 0, night: Rq.night ? 1 : 0 },
+    objs: (q.objs || []).slice(0, 10).map(o => ({ type: Q_TYPES.includes(o.type) ? o.type : 'kill', mon: str(o.mon), item: str(o.item), npc: str(o.npc), obj: str(o.obj), zone: str(o.zone), cat: str(o.cat, 20), skill: str(o.skill), quest: str(o.quest, 40),
+      n: num(o.n, 1, 1, 999999), take: o.take ? 1 : 0, x: num(o.x, 0, 0, 999) | 0, y: num(o.y, 0, 0, 999) | 0, r: num(o.r, 3, 1, 50), lv: num(o.lv, 1, 1, 999), label: str(o.label, 40), boss: o.boss ? 1 : 0, night: o.night ? 1 : 0, inv: o.inv ? 1 : 0, inZone: str(o.inZone), hidden: o.hidden ? 1 : 0 })),
+    rewards: { items: items(R.items), choice: items(R.choice), gold: num(R.gold, 0, 0, 1e8), exp: num(R.exp, 0, 0, 1e8), karma: num(R.karma, -100, -100, 100) === -100 && R.karma == null ? 0 : num(R.karma, 0, -100, 100), skill: world.skills[R.skill] ? R.skill : '', skin: world.skins[R.skin] ? R.skin : '',
+      recipes: (R.recipes || []).filter(x => world.recipes[x]).slice(0, 10), mcat: str(R.mcat, 20), mexp: num(R.mexp, 0, 0, 1e6), title: str(R.title, 16), tpx: num(R.tpx, -1, -1, 999) | 0, tpy: num(R.tpy, -1, -1, 999) | 0, buff: ['', 'atk', 'spd', 'def'].includes(R.buff) ? R.buff : '', buffSec: num(R.buffSec, 60, 5, 3600), heal: R.heal ? 1 : 0, announce: R.announce ? 1 : 0 },
+    repeat: q.repeat ? 1 : 0, cd: num(q.cd, 0, 0, 720), timeLimit: num(q.timeLimit, 0, 0, 86400) | 0, failDeath: q.failDeath ? 1 : 0, turnin: str(q.turnin), auto: q.auto ? 1 : 0, hidden: q.hidden ? 1 : 0, global: q.global ? 1 : 0, next: str(q.next, 40), maxDone: num(q.maxDone, 0, 0, 9999) | 0 };
 }
 function migrateNpcQuest(n) { if (n.quest && !n.quests) { const Q = n.quest; n.quests = [{ id: n.id + '_q', title: `${n.name}의 부탁`, text: Q.text || '', prog: '', doneText: '정말 고마워!', req: { lv: 1, after: '' }, objs: [{ type: 'kill', mon: Q.mon, n: Q.count || 1, take: 0 }], rewards: { items: Q.rItem ? [{ id: Q.rItem, n: 1 }] : [], gold: +Q.rGold || 0, exp: +Q.rExp || 0, karma: 0, skill: '', skin: '' }, repeat: Q.repeat ? 1 : 0 }]; } delete n.quest; n.quests = n.quests || []; }
 function allQuests() { const L = []; for (const n of Object.values(world.npcs)) for (const q of n.quests || []) L.push([n, q]); return L; }
 function findQuest(id) { for (const n of Object.values(world.npcs)) for (const q of n.quests || []) if (q.id === id) return [n, q]; return [null, null]; }
 const invCount = (p, id) => p.inv.filter(e => e.id === id).reduce((a, e) => a + e.n, 0);
-function objStatus(p, q, st) { return q.objs.map((o, i) => { let cur = 0; if (o.type === 'item') cur = invCount(p, o.item); else if (o.type === 'level') cur = p.lv; else cur = (st && st.k && st.k[i]) || 0; const need = o.type === 'level' ? o.lv : o.type === 'talk' || o.type === 'visit' ? 1 : o.n; return { cur: Math.min(cur, need), need, ok: cur >= need }; }); }
-function canAccept(p, q) { const st = p.quests[q.id]; if (st && !st.done) return false; if (st && st.done && !q.repeat) return false; if (p.lv < (q.req.lv || 1)) return false; if (q.req.after && !(p.quests[q.req.after] && p.quests[q.req.after].done)) return false; return true; }
-function questEvent(s, type, test) { let ch = false; for (const [n, q] of allQuests()) { const st = s.p.quests[q.id]; if (!st || st.done) continue; q.objs.forEach((o, i) => { if (o.type !== type || !test(o)) return; const need = type === 'kill' ? o.n : 1; st.k = st.k || []; if ((st.k[i] || 0) < need) { st.k[i] = (st.k[i] || 0) + 1; ch = true; if (objStatus(s.p, q, st).every(x => x.ok)) toast(s, `📜 [${q.title}] 목표 달성! ${n.name}에게 돌아가세요`, '#ffd45a'); } }); } if (ch) pushMe(s); }
+function qNeed(o) { return o.type === 'level' ? o.lv : Q_ONCE[o.type] ? 1 : o.n; }
+function objStatus(p, q, st) { const G = q.global ? ((world.qglobal || {})[q.id] || {}) : null;
+  return q.objs.map((o, i) => { let cur = 0;
+    if (o.type === 'item') cur = invCount(p, o.item); else if (o.type === 'level') cur = p.lv; else if (o.type === 'gold' || o.type === 'spend') cur = p.gold; else if (o.type === 'karma') cur = Math.max(0, p.karma || 0);
+    else if (o.type === 'equip') cur = Object.values(p.eq || {}).includes(o.item) ? 1 : 0; else if (o.type === 'quest') cur = p.quests[o.quest] && p.quests[o.quest].done ? 1 : 0; else if (o.type === 'mastery') cur = mLv(p, o.cat);
+    else cur = G ? ((G.k || [])[i] || 0) : ((st && st.k && st.k[i]) || 0);
+    const need = ['equip', 'quest'].includes(o.type) ? 1 : qNeed(o); return { cur: Math.min(cur, need), need, ok: cur >= need }; }); }
+function lockReason(p, q) { const R = q.req || {}; const st = p.quests[q.id];
+  if (st && !st.done) return 'active'; if (st && st.done) { if (!q.repeat) return 'done'; if (q.maxDone && (st.times || 0) >= q.maxDone) return 'done'; if (q.cd && Date.now() < (st.at || 0) + q.cd * 3600e3) return `cd:${Math.ceil(((st.at || 0) + q.cd * 3600e3 - Date.now()) / 60000)}`; }
+  if (R.after && !(p.quests[R.after] && p.quests[R.after].done)) return 'hidden'; if (R.notAfter && p.quests[R.notAfter] && p.quests[R.notAfter].done) return 'hidden';
+  if (p.lv < (R.lv || 1)) return `Lv.${R.lv} 필요`; if (R.maxLv && p.lv > R.maxLv) return `Lv.${R.maxLv} 이하만`;
+  if ((p.karma || 0) < (R.karmaMin == null ? -9999 : R.karmaMin)) return `선행 ${R.karmaMin} 이상`; if ((p.karma || 0) > (R.karmaMax == null ? 9999 : R.karmaMax)) return `선행 ${R.karmaMax} 이하만`;
+  if (R.item && world.items[R.item] && invCount(p, R.item) < 1) return `${world.items[R.item].name} 필요`; if (R.skill && world.skills[R.skill] && !(p.skills || []).includes(R.skill)) return `스킬 ${world.skills[R.skill].name} 필요`;
+  if (R.pvp && !p.pvp) return 'PvP를 켜야 해요'; if (R.night && !isNightNow()) return '밤에만'; if (R.fee && p.gold < R.fee) return `${R.fee}G 필요`;
+  if (q.global && ((world.qglobal || {})[q.id] || {}).done && !q.repeat) return 'done'; return ''; }
+function canAccept(p, q) { return !lockReason(p, q); }
+function questInfo(p) { const info = { st: {}, lock: {}, left: {} }; const now = Date.now();
+  for (const [n, q] of allQuests()) { const st = p.quests[q.id]; if (st && !st.done) { info.st[q.id] = objStatus(p, q, st); if (q.timeLimit) info.left[q.id] = Math.max(0, Math.round(((st.t0 || now) + q.timeLimit * 1000 - now) / 1000)); } info.lock[q.id] = lockReason(p, q); }
+  info.glob = {}; for (const [k, v] of Object.entries(world.qglobal || {})) info.glob[k] = v; return info; }
+function questEvent(s, type, test, amt = 1) { let ch = false; const now = Date.now();
+  for (const [n, q] of allQuests()) { const st = s.p.quests[q.id]; if (!st || st.done) continue; let G = null; if (q.global) { world.qglobal = world.qglobal || {}; G = world.qglobal[q.id] = world.qglobal[q.id] || { k: [], done: 0 }; if (G.done) continue; }
+    q.objs.forEach((o, i) => { if (o.type !== type || !test(o)) return; if (o.night && !isNightNow()) return; if (o.inv && !(world.state && world.state.inv)) return; if (o.inZone) { const z = zoneAt(s.x, s.y); if (!z || z.id !== o.inZone) return; }
+      const need = qNeed(o); const box = G ? G.k : (st.k = st.k || []); if ((box[i] || 0) >= need) return; box[i] = Math.min(need, (box[i] || 0) + amt); st.c = (st.c || 0) + amt; ch = true;
+      const ok = objStatus(s.p, q, st).every(x => x.ok);
+      if (ok) { if (G) { G.done = 1; G.by = s.p.name; io.emit('chat', { sys: 1, text: `🌍 서버 공동 퀘스트 [${q.title}] 달성! 참여한 모험가는 ${n.name}에게 보상을 받으세요.` }); chron('🌍', `모두의 힘으로 [${q.title}]을(를) 해냈다.`); }
+        if (q.auto) setTimeout(() => completeQuest(s, n, q, -1), 50); else toast(s, `📜 [${q.title}] 목표 달성! ${(world.npcs[q.turnin] || n).name}에게 가세요`, '#ffd45a'); } }); }
+  if (ch) pushMe(s); }
+function failQuest(s, q, why) { const st = s.p.quests[q.id]; if (!st || st.done) return; if (st.times) s.p.quests[q.id] = { k: [], done: true, times: st.times, at: st.at }; else delete s.p.quests[q.id]; toast(s, `❌ 퀘스트 실패: ${q.title}${why ? ' — ' + why : ''}`, '#ff7a7a'); if (q.failText) toast(s, q.failText, '#ffb0b0'); pushMe(s); }
+function questTick() { const now = Date.now(); for (const s of sessions.values()) for (const [n, q] of allQuests()) { if (!q.timeLimit) continue; const st = s.p.quests[q.id]; if (st && !st.done && now > (st.t0 || now) + q.timeLimit * 1000) failQuest(s, q, '시간 초과'); } }
+function startQuest(s, n, q, free) { const p = s.p; const st = p.quests[q.id]; if (!free && !canAccept(p, q)) return toast(s, '지금은 받을 수 없는 퀘스트예요'); if (q.req.fee) { if (p.gold < q.req.fee) return toast(s, '골드가 부족해요'); p.gold -= q.req.fee; }
+  p.quests[q.id] = { k: [], done: false, times: st ? st.times || 0 : 0, t0: Date.now(), at: st ? st.at : 0 }; toast(s, `📜 퀘스트 수락: ${q.title}${q.timeLimit ? ` (제한 ${Math.ceil(q.timeLimit / 60)}분)` : ''}`, '#9fe2ff');
+  questEvent(s, 'talk', ob => ob.npc === n.id); questEvent(s, 'zone', ob => { const z = zoneAt(s.x, s.y); return z && z.id === ob.zone; });
+  if (q.auto && objStatus(p, q, p.quests[q.id]).every(x => x.ok)) completeQuest(s, n, q, -1); }
+function completeQuest(s, n, q, choice) { const p = s.p, st = p.quests[q.id]; if (!st || st.done) return; if (!objStatus(p, q, st).every(x => x.ok)) return toast(s, '아직 목표를 다 못 채웠어요');
+  const R0 = q.rewards || {}; if ((R0.choice || []).length && !(choice >= 0 && R0.choice[choice])) return toast(s, '보상을 하나 골라 주세요');
+  for (const ob of q.objs) if (ob.type === 'item' && ob.take) { let left = ob.n; for (let k = p.inv.length - 1; k >= 0 && left > 0; k--) { const e = p.inv[k]; if (e.id !== ob.item) continue; const t = Math.min(left, e.n); e.n -= t; left -= t; if (e.n <= 0) p.inv.splice(k, 1); } }
+  if (ob_spend(q)) p.gold = Math.max(0, p.gold - ob_spend(q));
+  for (const e of R0.items || []) giveOrDrop(s, e.id, e.n, s.x, s.y); if ((R0.choice || []).length) { const c = R0.choice[choice]; giveOrDrop(s, c.id, c.n, s.x, s.y); }
+  p.gold += +R0.gold || 0; if (+R0.exp) gainExp(s, +R0.exp); if (+R0.karma) p.karma = (p.karma || 0) + (+R0.karma);
+  if (R0.skill && world.skills[R0.skill] && !p.skills.includes(R0.skill)) { p.skills.push(R0.skill); toast(s, `📖 스킬 [${world.skills[R0.skill].name}] 습득!`, '#ffd45a'); }
+  if (R0.skin && world.skins[R0.skin]) { p.ownSkins = [...new Set([...(p.ownSkins || []), R0.skin])]; p.skin = R0.skin; toast(s, `👕 [${world.skins[R0.skin].name}] 획득!`, '#ffd45a'); }
+  if ((R0.recipes || []).length) { const kn = new Set(p.known || []); for (const r of R0.recipes) kn.add(r); p.known = [...kn]; toast(s, `📗 레시피 ${R0.recipes.length}개 습득!`, '#7ee787'); }
+  if (R0.mcat && +R0.mexp) { p.mastery = p.mastery || {}; p.mastery[R0.mcat] = (p.mastery[R0.mcat] || 0) + +R0.mexp; }
+  if (R0.title) { p.titles = [...new Set([...(p.titles || []), R0.title])]; p.title = R0.title; toast(s, `🏅 칭호 〈${R0.title}〉 획득!`, '#ffd45a'); }
+  if (R0.buff) { s.buffs[R0.buff] = Date.now() + (+R0.buffSec || 60) * 1000; s.st = stats(s); } if (R0.heal) p.hp = stats(s).mhp;
+  p.quests[q.id] = { k: [], done: true, times: (st.times || 0) + 1, at: Date.now() }; p.qdone = (p.qdone || 0) + 1;
+  toast(s, `🏆 퀘스트 완료: ${q.title}`, '#ffd45a'); fx({ t: 'lvl', x: s.x, y: s.y }); if (R0.announce) io.emit('chat', { sys: 1, text: `🏆 ${p.name} 님이 [${q.title}]을(를) 완료했습니다!` });
+  if (!world.firsts['q:' + q.id]) { world.firsts['q:' + q.id] = p.name; if (!q.repeat) chron('📜', `${p.name} 님이 처음으로 퀘스트 [${q.title}]을(를) 완료했다.`); }
+  if (R0.tpx >= 0 && R0.tpy >= 0) { s.x = R0.tpx + 0.5; s.y = R0.tpy + 0.5; const so = io.sockets.sockets.get(s.sid); if (so) so.emit('teleport', { x: s.x, y: s.y, fx: 1 }); }
+  if (q.next) { const [n2, q2] = findQuest(q.next); if (q2 && canAccept(p, q2)) setTimeout(() => { startQuest(s, n2, q2); pushMe(s); }, 300); }
+  pushMe(s); saveSoon(); }
+function ob_spend(q) { return q.objs.filter(o => o.type === 'spend').reduce((a, o) => a + o.n, 0); }
 
 // ================= MMO 월드 시스템 =================
 const now_ = () => Date.now();
@@ -770,7 +827,8 @@ function worldTick(now) {
   if (st.inv) { const v = st.inv; if (v.killed >= v.need) endInvasion(true); else if (now > v.until) endInvasion(false); }
   if (now - marketT > 15000) { marketT = now; io.emit('market', { m: W.market, looted: st.looted > now ? 1 : 0 }); }
   if (now - worldBT > 3000) { worldBT = now; io.emit('world', worldInfo()); }
-  for (const x of sessions.values()) questEvent(x, 'visit', o => Math.hypot(x.x - o.x - 0.5, x.y - o.y - 0.5) <= o.r);
+  for (const x of sessions.values()) { questEvent(x, 'visit', o => Math.hypot(x.x - o.x - 0.5, x.y - o.y - 0.5) <= o.r); const zz = zoneAt(x.x, x.y); if (zz) questEvent(x, 'zone', o => o.zone === zz.id); }
+  questTick();
   for (const x of sessions.values()) { const z = claimAt(x.x, x.y); const cid = z ? z.id : ''; if (cid !== x.claimIn) { x.claimIn = cid; if (z) toast(x, `🚩 ${z.name}의 영토${z.owner === x.key ? ' (내 땅)' : ''}`, '#ffd45a'); } }
 }
 function worldInfo() { const st = world.state, now = Date.now(); return { threat: +st.threat.toFixed(1), inv: st.inv ? { until: st.inv.until, killed: st.inv.killed, need: st.inv.need, sp: st.inv.sp } : null, buff: st.buff && st.buff.until > now ? st.buff : null, looted: st.looted > now ? st.looted : 0, eco: world.eco, online: sessions.size }; }
@@ -823,6 +881,7 @@ function craftOnce(s, rc) {
   if (Math.random() * 100 >= ch) { if (rc.keepFail) for (const x of rc.ins) if (Math.random() < 0.5) giveOrDrop(s, x.id, Math.ceil(x.n / 2), s.x, s.y); toast(s, `💥 ${it.name} 만들기 실패…${rc.keepFail ? ' (재료 일부 회수)' : ''}`, '#ff9a5a'); fx({ t: 'chip', x: s.x, y: s.y - 0.3, o: 'rubble' }); return 'fail'; }
   let n = rc.n || 1; const great = Math.random() * 100 < (+rc.great || 0) + ml * 0.5; if (great) n *= 2;
   giveOrDrop(s, rc.out, n, s.x, s.y); for (const x of rc.extra || []) if (Math.random() * 100 < x.chance) giveOrDrop(s, x.id, x.n, s.x, s.y);
+  questEvent(s, 'craft', ob => (!ob.item || ob.item === rc.out) && (!ob.cat || ob.cat === (rc.cat || 'craft')), n);
   if (+rc.exp) gainExp(s, +rc.exp); const before = ml, after = mLv(p, cat); if (after > before) toast(s, `🎓 ${catName(cat)} 숙련도 레벨 ${after}! (성공률 +${after}%)`, '#9fe2ff');
   toast(s, `${great ? '🌟 대성공! ' : '🔨 '}${it.name} x${n} ${cat === 'cook' ? '요리' : '제작'} 완료!`, great ? '#ffd45a' : '#9fe2ff'); fx({ t: 'chip', x: s.x, y: s.y - 0.3, o: 'craft' }); return 'ok';
 }
@@ -842,7 +901,7 @@ function startFishing(s, rod) {
   s.fishing = { t0, t1: t0 + dur, timer: setTimeout(() => { if (!sessions.has(s.sid) || !s.fishing) return; s.fishing = null; if (Math.hypot(s.x - sx, s.y - sy) > 0.8) { toast(s, '물고기가 도망갔어요', '#aaaaaa'); pushMe(s); return; }
     const night = isNightNow(); const L = T.filter(e => (!e.lv || s.p.lv >= e.lv) && (!e.night || night)); const tot = L.reduce((a, e) => a + e.chance, 0); if (!tot) { toast(s, '아무것도 안 걸렸어요…'); pushMe(s); return; }
     let r = Math.random() * tot, pick = L[0]; for (const e of L) { r -= e.chance; if (r <= 0) { pick = e; break; } }
-    giveOrDrop(s, pick.id, pick.n || 1, s.x, s.y); s.p.mastery = s.p.mastery || {}; s.p.mastery.fish = (s.p.mastery.fish || 0) + 4; gainExp(s, 3); fx({ t: 'chip', x: s.x, y: s.y - 0.3, o: 'water' });
+    giveOrDrop(s, pick.id, pick.n || 1, s.x, s.y); questEvent(s, 'fish', ob => !ob.item || ob.item === pick.id); s.p.mastery = s.p.mastery || {}; s.p.mastery.fish = (s.p.mastery.fish || 0) + 4; gainExp(s, 3); fx({ t: 'chip', x: s.x, y: s.y - 0.3, o: 'water' });
     const it = world.items[pick.id]; toast(s, `🐟 ${it.name} 낚았다!`, ['epic', 'legendary'].includes(it.rarity) ? '#ffd45a' : '#9fe2ff'); if (['epic', 'legendary'].includes(it.rarity)) io.emit('chat', { sys: 1, text: `🎣 ${s.p.name} 님이 ${it.name}을(를) 낚았습니다!` }); pushMe(s); saveSoon(); }, dur) };
 }
 function isNightNow() { const S = world.settings; if (S.time === 'night') return true; if (S.time === 'day' || S.time === 'dusk') return false; const t = worldTime(); return t >= 0.56 && t < 0.97; }
@@ -851,7 +910,7 @@ function respawnMul() { const v = world.settings.respawnMul; return v == null ? 
 function canPvp(a, b) { const m = world.settings.pvp || 'flag'; if (m === 'off' || a === b) return false; const za = zoneAt(a.x, a.y), zb = zoneAt(b.x, b.y); if ((za && za.safe) || (zb && zb.safe)) return false; if (m === 'flag') return !!(a.p.pvp && b.p.pvp); if (m === 'zone') return !!(za && za.pvp && zb && zb.pvp); return true; }
 function onPlayerKill(k, v) {
   const now = Date.now(); const kp = k.p, vp = v.p;
-  if ((world.settings.pvp || 'flag') === 'flag' && vp.pvp) { kp.pvpWins = (kp.pvpWins || 0) + 1; io.emit('chat', { sys: 1, text: `⚔️ ${kp.name} 님이 결투에서 ${vp.name} 님을 이겼습니다!` }); pushMe(k); return; }
+  if ((world.settings.pvp || 'flag') === 'flag' && vp.pvp) { kp.pvpWins = (kp.pvpWins || 0) + 1; questEvent(k, 'pvp', () => true); io.emit('chat', { sys: 1, text: `⚔️ ${kp.name} 님이 결투에서 ${vp.name} 님을 이겼습니다!` }); pushMe(k); return; }
   if ((vp.outlaw || 0) > now) { const b = vp.bounty || 0; kp.gold += b; vp.bounty = 0; vp.outlaw = 0; kp.karma = (kp.karma || 0) + 5; chron('⚖️', `${kp.name} 님이 현상수배범 ${vp.name}을(를) 처단했다. (현상금 ${b}G)`); toast(k, `⚖️ 현상금 ${b}G 획득!`, '#ffd45a');
     for (let n = 0; n < 2 && vp.inv.length; n++) { const e = vp.inv.splice(Math.floor(Math.random() * vp.inv.length), 1)[0]; dropItem(e.id, e.n, v.x, v.y); } }
   else { kp.karma = (kp.karma || 0) - 15; kp.outlaw = now + 10 * 60000; kp.bounty = (kp.bounty || 0) + 50 + vp.lv * 10; kp.pk = (kp.pk || 0) + 1; chron('🩸', `${kp.name} 님이 ${vp.name} 님을 살해했다. 현상금 ${kp.bounty}G가 걸렸다!`); io.emit('announce', { text: `🩸 ${kp.name} 현상수배! 현상금 ${kp.bounty}G`, color: '#ff4a4a' }); }
@@ -878,7 +937,7 @@ function hitObject(s, i) {
   else if (built) { const it = world.items[built.item]; if (it) giveOrDrop(s, it.id, 1, x, y);
     const mt = world.meta[i]; if (mt) { for (const e of mt.items || []) if (mt.owner) dropItem(e.id, e.n, x + 0.5, y + 0.5); if (mt.stall) for (const e of mt.stall.list || []) dropItem(e.id, e.n, x + 0.5, y + 0.5); if (mt.claim) { delete world.claims[mt.claim]; sendDefs('claims'); chron('🏳️', `${s.p.name} 님에 의해 ${(world.players[built.by] || {}).name || '누군가'}의 영토 깃발이 뽑혔다.`); } delete world.meta[i]; io.emit('meta', { i, m: null }); if (mt.owner && built.by !== s.key) chron('🗡️', `${s.p.name} 님이 ${(world.players[built.by] || {}).name || '누군가'}의 보관함을 털었다!`); }
     delete world.built[i]; }
-  else { for (const [it, a, b, ch] of hv.drops) if (Math.random() < (ch == null ? 1 : ch)) giveOrDrop(s, it, a + Math.floor(Math.random() * (b - a + 1)), x, y); to = hv.to || ''; if (hv.regrow) world.regrow.push({ i, o, at: Date.now() + hv.regrow * 1000 * (+world.settings.regrowMul || 1) }); s.p.harvested = (s.p.harvested || 0) + 1; }
+  else { for (const [it, a, b, ch] of hv.drops) if (Math.random() < (ch == null ? 1 : ch)) giveOrDrop(s, it, a + Math.floor(Math.random() * (b - a + 1)), x, y); to = hv.to || ''; questEvent(s, 'harvest', ob => !ob.obj || ob.obj === o); if (hv.regrow) world.regrow.push({ i, o, at: Date.now() + hv.regrow * 1000 * (+world.settings.regrowMul || 1) }); s.p.harvested = (s.p.harvested || 0) + 1; }
   world.deco[i] = to; io.emit('tiles', { d: [[i, to]] }); pushMe(s); saveSoon(); return true;
 }
 
@@ -982,7 +1041,7 @@ io.on('connection', (so) => {
       else if (ef === 'fish') { startFishing(s, it); pushMe(s); return; }
       else if (ef === 'skin') { if (!world.skins[it.skinId]) return; s.p.ownSkins = [...new Set([...(s.p.ownSkins || []), it.skinId])]; s.p.skin = it.skinId; toast(s, `👕 [${world.skins[it.skinId].name}] 획득!`, '#ffd45a'); }
       if (+it.heal && !['heal', 'exp', 'summon', 'gold'].includes(ef)) s.p.hp = Math.min(st.mhp, s.p.hp + (+it.heal));
-      e.n--; if (e.n <= 0) s.p.inv.splice(idx, 1);
+      e.n--; if (e.n <= 0) s.p.inv.splice(idx, 1); questEvent(s, 'use', ob => !ob.item || ob.item === it.id);
     } else if (it.type === 'skillbook') {
       const sk = world.skills[it.skill]; if (!sk) return toast(s, '알 수 없는 스킬이에요');
       if (s.p.skills.includes(sk.id)) return toast(s, '이미 배운 스킬이에요');
@@ -1000,31 +1059,24 @@ io.on('connection', (so) => {
     if (!s) return; const n = nearNpc(str(o.npc)); if (!n) return; const id = str(o.item); if (!(n.shop || []).includes(id)) return; const it = world.items[id]; if (!it) return;
     if ((s.p.outlaw || 0) > Date.now()) return toast(s, '현상수배범과는 거래 안 해!', '#ff7a7a');
     const price = priceBuy(it); world.market[id] = (world.market[id] || 0) - 1; if (s.p.gold < price) return toast(s, '골드가 부족해요', '#ff7a7a');
-    if (!addItem(s.p, id)) return toast(s, '가방이 가득 찼어요'); s.p.gold -= price; toast(s, `${it.name} 구매!`); pushMe(s); saveSoon();
+    if (!addItem(s.p, id)) return toast(s, '가방이 가득 찼어요'); s.p.gold -= price; toast(s, `${it.name} 구매!`); questEvent(s, 'buy', ob => !ob.item || ob.item === id); pushMe(s); saveSoon();
   });
   so.on('sell', (o = {}) => {
     if (!s) return; const n = nearNpc(str(o.npc)); if (!n || !(n.shop || []).length) return; const idx = num(o.slot, -1); const e = s.p.inv[idx]; if (!e) return; const it = world.items[e.id];
-    if ((s.p.outlaw || 0) > Date.now()) return toast(s, '현상수배범과는 거래 안 해!', '#ff7a7a'); const price = it ? priceSell(it) : 0; if (it) world.market[it.id] = (world.market[it.id] || 0) + 1; s.p.gold += price; e.n--; if (e.n <= 0) s.p.inv.splice(idx, 1); toast(s, `+${price} 골드`, '#ffd45a'); pushMe(s); saveSoon();
+    if ((s.p.outlaw || 0) > Date.now()) return toast(s, '현상수배범과는 거래 안 해!', '#ff7a7a'); const price = it ? priceSell(it) : 0; if (it) world.market[it.id] = (world.market[it.id] || 0) + 1; s.p.gold += price; questEvent(s, 'sell', ob => !ob.item || ob.item === e.id); e.n--; if (e.n <= 0) s.p.inv.splice(idx, 1); toast(s, `+${price} 골드`, '#ffd45a'); pushMe(s); saveSoon();
   });
   so.on('quest', (o = {}) => {
-    if (!s) return; const [n, q] = findQuest(str(o.q, 40)); if (!n || !nearNpc(n.id)) return; const p = s.p; const st = p.quests[q.id];
-    if (o.act === 'accept') { if (!canAccept(p, q)) return toast(s, '지금은 받을 수 없는 퀘스트예요'); p.quests[q.id] = { k: [], done: false, times: st ? st.times || 0 : 0 }; toast(s, `📜 퀘스트 수락: ${q.title}`, '#9fe2ff'); questEvent(s, 'talk', ob => ob.npc === n.id); }
-    else if (o.act === 'complete') {
-      if (!st || st.done) return; if (!objStatus(p, q, st).every(x => x.ok)) return toast(s, '아직 목표를 다 못 채웠어요');
-      for (const ob of q.objs) if (ob.type === 'item' && ob.take) { let left = ob.n; for (let k = p.inv.length - 1; k >= 0 && left > 0; k--) { const e = p.inv[k]; if (e.id !== ob.item) continue; const t = Math.min(left, e.n); e.n -= t; left -= t; if (e.n <= 0) p.inv.splice(k, 1); } }
-      const R0 = q.rewards || {}; for (const e of R0.items || []) giveOrDrop(s, e.id, e.n, s.x, s.y); p.gold += +R0.gold || 0; if (+R0.exp) gainExp(s, +R0.exp); if (+R0.karma) p.karma = (p.karma || 0) + (+R0.karma);
-      if (R0.skill && world.skills[R0.skill] && !p.skills.includes(R0.skill)) { p.skills.push(R0.skill); toast(s, `📖 스킬 [${world.skills[R0.skill].name}] 습득!`, '#ffd45a'); }
-      if (R0.skin && world.skins[R0.skin]) { p.ownSkins = [...new Set([...(p.ownSkins || []), R0.skin])]; p.skin = R0.skin; toast(s, `👕 [${world.skins[R0.skin].name}] 획득!`, '#ffd45a'); }
-      p.quests[q.id] = { k: [], done: true, times: (st.times || 0) + 1 }; p.qdone = (p.qdone || 0) + 1;
-      toast(s, `🏆 퀘스트 완료: ${q.title}`, '#ffd45a'); fx({ t: 'lvl', x: s.x, y: s.y });
-      if (!world.firsts['q:' + q.id]) { world.firsts['q:' + q.id] = p.name; if (!q.repeat) chron('📜', `${p.name} 님이 처음으로 퀘스트 [${q.title}]을(를) 완료했다.`); }
-    }
-    else if (o.act === 'abandon') { if (st && !st.done) { if (st.times) p.quests[q.id] = { k: [], done: true, times: st.times }; else delete p.quests[q.id]; toast(s, '퀘스트를 포기했어요'); } }
+    if (!s) return; const [n, q] = findQuest(str(o.q, 40)); if (!n) return; const p = s.p; const st = p.quests[q.id];
+    if (o.act === 'accept') { if (!nearNpc(n.id)) return; startQuest(s, n, q); }
+    else if (o.act === 'complete') { const tn = world.npcs[q.turnin] || n; if (!nearNpc(tn.id) && !q.auto) return toast(s, `${tn.name}에게 가야 해요`); completeQuest(s, n, q, num(o.choice, -1, -1, 99) | 0); }
+    else if (o.act === 'abandon') { if (st && !st.done) { if (st.times) p.quests[q.id] = { k: [], done: true, times: st.times, at: st.at }; else delete p.quests[q.id]; toast(s, '퀘스트를 포기했어요'); } }
+    else if (o.act === 'title') { const t = str(o.title, 16); if (!t || (p.titles || []).includes(t)) p.title = t; }
     pushMe(s); saveSoon();
   });
   so.on('pvpToggle', () => { if (!s) return; const m = world.settings.pvp || 'flag'; if (m !== 'flag') return toast(s, m === 'off' ? '이 서버는 PvP가 꺼져 있어요' : '이 서버는 운영자가 정한 PvP 규칙을 따라요');
     if (s.p.pvp && Date.now() - (s.lastPvp || 0) < 20000) return toast(s, '전투 중에는 20초 동안 끌 수 없어요', '#ff7a7a'); s.p.pvp = !s.p.pvp; toast(s, s.p.pvp ? '⚔️ PvP 켜짐 — PvP를 켠 다른 모험가와 싸울 수 있어요' : '🕊️ PvP 꺼짐', s.p.pvp ? '#ff7a7a' : '#7ee787'); pushMe(s); saveSoon(); });
-  so.on('talk', (o = {}) => { if (!s) return; const n = nearNpc(str(o.npc)); if (n) questEvent(s, 'talk', ob => ob.npc === n.id); });
+  so.on('talk', (o = {}) => { if (!s) return; const n = nearNpc(str(o.npc)); if (!n) return; questEvent(s, 'talk', ob => ob.npc === n.id);
+    questEvent(s, 'deliver', ob => { if (ob.npc !== n.id || invCount(s.p, ob.item) < ob.n) return false; let left = ob.n; for (let k = s.p.inv.length - 1; k >= 0 && left > 0; k--) { const e = s.p.inv[k]; if (e.id !== ob.item) continue; const t = Math.min(left, e.n); e.n -= t; left -= t; if (e.n <= 0) s.p.inv.splice(k, 1); } toast(s, `📦 ${(world.items[ob.item] || {}).name} ${ob.n}개를 ${n.name}에게 전달했어요`, '#9fe2ff'); return true; }); });
   const near = (i, d = 2.5) => { const x = i % world.W, y = Math.floor(i / world.W); return Number.isInteger(i) && i >= 0 && i < world.W * world.H && Math.hypot(x + 0.5 - s.x, y + 0.5 - s.y) <= d; };
   so.on('place', (o = {}) => {
     if (!s) return; const e = s.p.inv[num(o.slot, -1)]; const i = num(o.i, -1) | 0; if (!e || !near(i, 5.5)) return; const it = world.items[e.id]; if (!it || (it.type !== 'block' && it.type !== 'seed')) return;
@@ -1044,7 +1096,7 @@ io.on('connection', (so) => {
       if (kind === 'stall') mt = { stall: { owner: s.key, oname: s.p.name, list: [] } };
       if (kind === 'sign' || ob === 'sign') mt = { text: str(o.text, 300) || `${s.p.name}의 표지판` };
       world.deco[i] = ob; world.built[i] = { by: s.key, item: it.id }; io.emit('tiles', { d: [[i, ob]] }); if (mt) { world.meta[i] = mt; io.emit('meta', { i, m: mt }); } }
-    e.n--; if (e.n <= 0) s.p.inv.splice(s.p.inv.indexOf(e), 1); s.p.built = (s.p.built || 0) + 1;
+    questEvent(s, 'build', ob => !ob.item || ob.item === it.id); e.n--; if (e.n <= 0) s.p.inv.splice(s.p.inv.indexOf(e), 1); s.p.built = (s.p.built || 0) + 1;
     if (s.p.built === 100 || s.p.built === 500) chron('🏗️', `${s.p.name} 님이 블록 ${s.p.built}개를 쌓아 올린 건축가가 되었다.`);
     pushMe(s); saveSoon();
   });
@@ -1115,7 +1167,7 @@ io.on('connection', (so) => {
     if (!s) return; const sk = world.skills[str(o.id)]; if (!sk || !s.p.skills.includes(sk.id)) return;
     if (s.p.lv < (+sk.lv || 1)) return toast(s, `레벨 ${sk.lv} 이상 필요해요`);
     const now = Date.now(); s.cds = s.cds || {}; if (now < (s.cds[sk.id] || 0) - 50) return;
-    s.cds[sk.id] = now + (+sk.cd || 3) * 1000; s.castT = now; s.castSk = sk.id;
+    s.cds[sk.id] = now + (+sk.cd || 3) * 1000; s.castT = now; s.castSk = sk.id; questEvent(s, 'skill', ob => !ob.skill || ob.skill === sk.id);
     let ax = num(o.ax, 0, -1, 1), ay = num(o.ay, 1, -1, 1); const l = Math.hypot(ax, ay) || 1; ax /= l; ay /= l;
     playerSkill(s, sk, ax, ay, num(o.tx, s.x), num(o.ty, s.y)); pushMe(s);
   });
@@ -1203,10 +1255,10 @@ io.on('connection', (so) => {
         for (const m of mons.values()) if (m.d === id) m.hp = Math.min(m.hp, world.monDefs[id].hp);
         sendDefs('monDefs'); so.emit('created', { k: 'monDefs', id }); break; }
       case 'item': { const d = o.def || {}; const id = d.id && world.items[d.id] ? d.id : uid('it');
-        const an = anims(d.anims, 'item'); world.items[id] = { id, anims: an, hold: num(d.hold, 1, 0.2, 6), skill: world.skills[d.skill] ? d.skill : '', place: d.place && (objDef(d.place) || (String(d.place).startsWith('tile:') && (BT[d.place.slice(5)] || world.tileDefs[d.place.slice(5)]))) ? d.place : '', yield: world.items[d.yield] ? d.yield : '', hits: num(d.hits, 3, 1, 99), name: str(d.name, 24) || '새 아이템', img: img(d.img) || firstFrame(an, 'icon') || 'b:gem', type: ITEM_TYPES.includes(d.type) ? d.type : 'material', atk: num(d.atk, 0, -1e5, 1e6), def: num(d.def, 0, -1e5, 1e6), hp: num(d.hp, 0, -1e5, 1e6), spd: num(d.spd, 0, -5, 6), heal: num(d.heal, 0, 0, 1e6), effect: ['heal', 'buff_atk', 'buff_spd', 'buff_def', 'home', 'exp', 'full', 'teleport', 'summon', 'box', 'gold', 'skin', 'food', 'learn', 'fish', 'mastery', 'cleanse', 'karma'].includes(d.effect) ? d.effect : '', fAtk: num(d.fAtk, 0, -1e4, 1e5), fDef: num(d.fDef, 0, -1e4, 1e5), fSpd: num(d.fSpd, 0, -3, 4), fMhp: num(d.fMhp, 0, -1e5, 1e6), regen: num(d.regen, 0, 0, 1e5), fDur: num(d.fDur, 60, 1, 7200), learn: (Array.isArray(d.learn) ? d.learn : [d.learn]).map(x => str(x)).filter(x => world.recipes[x]).slice(0, 20), mcat: str(d.mcat, 20), rodPow: num(d.rodPow, 1, 0.2, 10), tx: num(d.tx, 0, 0, 999) | 0, ty: num(d.ty, 0, 0, 999) | 0, mon: world.monDefs[d.mon] ? d.mon : '', skinId: world.skins[d.skinId] ? d.skinId : '', box: (d.box || []).slice(0, 12).map(e => ({ id: str(e.id), n: num(e.n, 1, 1, 999), chance: num(e.chance, 1, 0, 1) })).filter(e => world.items[e.id]), boxGold: num(d.boxGold, 0, 0, 1e7), ranged: d.ranged ? 1 : 0, proj: ['arrow', 'fire', 'ice', 'bubble'].includes(d.proj) ? d.proj : 'fire', cd: num(d.cd, 0, 0, 3000), price: num(d.price, 10, 0, 1e7), rarity: ['common', 'uncommon', 'rare', 'epic', 'legendary'].includes(d.rarity) ? d.rarity : 'common', desc: str(d.desc, 200) };
+        const an = anims(d.anims, 'item'); world.items[id] = { id, anims: an, hold: num(d.hold, 1, 0.2, 6), gx: num(d.gx, 0, 0, 1), gy: num(d.gy, 1, 0, 1), grot: num(d.grot, 0, -180, 180), hx: num(d.hx, 0.12, -1, 1), hy: num(d.hy, -0.05, -1, 1), skill: world.skills[d.skill] ? d.skill : '', place: d.place && (objDef(d.place) || (String(d.place).startsWith('tile:') && (BT[d.place.slice(5)] || world.tileDefs[d.place.slice(5)]))) ? d.place : '', yield: world.items[d.yield] ? d.yield : '', hits: num(d.hits, 3, 1, 99), name: str(d.name, 24) || '새 아이템', img: img(d.img) || firstFrame(an, 'icon') || 'b:gem', type: ITEM_TYPES.includes(d.type) ? d.type : 'material', atk: num(d.atk, 0, -1e5, 1e6), def: num(d.def, 0, -1e5, 1e6), hp: num(d.hp, 0, -1e5, 1e6), spd: num(d.spd, 0, -5, 6), heal: num(d.heal, 0, 0, 1e6), effect: ['heal', 'buff_atk', 'buff_spd', 'buff_def', 'home', 'exp', 'full', 'teleport', 'summon', 'box', 'gold', 'skin', 'food', 'learn', 'fish', 'mastery', 'cleanse', 'karma'].includes(d.effect) ? d.effect : '', fAtk: num(d.fAtk, 0, -1e4, 1e5), fDef: num(d.fDef, 0, -1e4, 1e5), fSpd: num(d.fSpd, 0, -3, 4), fMhp: num(d.fMhp, 0, -1e5, 1e6), regen: num(d.regen, 0, 0, 1e5), fDur: num(d.fDur, 60, 1, 7200), learn: (Array.isArray(d.learn) ? d.learn : [d.learn]).map(x => str(x)).filter(x => world.recipes[x]).slice(0, 20), mcat: str(d.mcat, 20), rodPow: num(d.rodPow, 1, 0.2, 10), tx: num(d.tx, 0, 0, 999) | 0, ty: num(d.ty, 0, 0, 999) | 0, mon: world.monDefs[d.mon] ? d.mon : '', skinId: world.skins[d.skinId] ? d.skinId : '', box: (d.box || []).slice(0, 12).map(e => ({ id: str(e.id), n: num(e.n, 1, 1, 999), chance: num(e.chance, 1, 0, 1) })).filter(e => world.items[e.id]), boxGold: num(d.boxGold, 0, 0, 1e7), ranged: d.ranged ? 1 : 0, proj: ['arrow', 'fire', 'ice', 'bubble'].includes(d.proj) ? d.proj : 'fire', cd: num(d.cd, 0, 0, 3000), price: num(d.price, 10, 0, 1e7), rarity: ['common', 'uncommon', 'rare', 'epic', 'legendary'].includes(d.rarity) ? d.rarity : 'common', desc: str(d.desc, 200) };
         for (const x of sessions.values()) x.st = stats(x);
         sendDefs('items'); so.emit('created', { k: 'items', id }); break; }
-      case 'npc': { const d = o.def || {}; const id = d.id && world.npcs[d.id] ? d.id : uid('np'); const qs = (d.quests || []).slice(0, 12).map((q, i) => cleanQuest(q, i, id));
+      case 'npc': { const d = o.def || {}; const id = d.id && world.npcs[d.id] ? d.id : uid('np'); const qs = (d.quests || []).slice(0, 40).map((q, i) => cleanQuest(q, i, id));
         const an = anims(d.anims, 'npc'); world.npcs[id] = { id, anims: an, name: str(d.name, 20) || '주민', img: img(d.img) || firstFrame(an, 'idle') || 'b:villager', x: num(d.x, s.x | 0, 0, W - 1), y: num(d.y, s.y | 0, 0, H - 1), lines: (d.lines || []).slice(0, 30).map(l => str(l, 300)).filter(Boolean), shop: (d.shop || []).slice(0, 40).map(x => str(x)).filter(x => world.items[x]), quests: qs };
         sendDefs('npcs'); so.emit('created', { k: 'npcs', id }); break; }
       case 'skillDef': { const d = o.def || {}; const id = d.id && world.skills[d.id] ? d.id : uid('sk'); const an = anims(d.anims, 'skill');

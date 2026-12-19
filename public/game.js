@@ -74,7 +74,7 @@ socket.on('welcome', w => {
 socket.on('me', m => { const lvUp = me && m.lv > me.lv; trackLoot(m); me = m; updateHUD(); if ($('#invWin').classList.contains('show')) renderInv(); if ($('#questWin').classList.contains('show')) renderQuests(); if (dlgNpc && $('#dlgWin').classList.contains('show') && !shopNpc && dlgMode === 'main') showLine(true); if ($('#skillWin').classList.contains('show')) renderSkills(); skKey = ''; if (shopNpc && shopMode === 'sell') renderShop(); if (G.onMe) G.onMe(); void lvUp; });
 socket.on('state', s => {
   wt = s.wt; const seen = new Set();
-  for (const a of s.P) { const [sid, name, x, y, dir, mv, hp, mhp, lv, lk, wep, adm, atkT, skin, castT, castSk, outlaw, karma, pvp] = a; seen.add(sid); if (sid === myId) { if (me) { if (hp < me.hp) myHurt = performance.now(); me.hp = hp; } continue; } let p = players.get(sid); if (!p) { p = { x, y }; players.set(sid, p); } if (p.hp != null && hp < p.hp) p.hurtAt = performance.now(); if (castT && castT !== p.castT) { p.castT = castT; p.castAt = performance.now(); p.castSk = castSk; } Object.assign(p, { sid, name, tx: x, ty: y, dir, mv, hp, mhp, lv, look: lk, wep, adm, skin, outlaw, karma, pvp }); if (atkT && atkT !== p.atkT) { p.atkT = atkT; p.swingAt = performance.now(); } }
+  for (const a of s.P) { const [sid, name, x, y, dir, mv, hp, mhp, lv, lk, wep, adm, atkT, skin, castT, castSk, outlaw, karma, pvp, title] = a; seen.add(sid); if (sid === myId) { if (me) { if (hp < me.hp) myHurt = performance.now(); me.hp = hp; } continue; } let p = players.get(sid); if (!p) { p = { x, y }; players.set(sid, p); } if (p.hp != null && hp < p.hp) p.hurtAt = performance.now(); if (castT && castT !== p.castT) { p.castT = castT; p.castAt = performance.now(); p.castSk = castSk; } Object.assign(p, { sid, name, tx: x, ty: y, dir, mv, hp, mhp, lv, look: lk, wep, adm, skin, outlaw, karma, pvp, title }); if (atkT && atkT !== p.atkT) { p.atkT = atkT; p.swingAt = performance.now(); } }
   for (const k of players.keys()) if (!seen.has(k)) players.delete(k);
   const ms = new Set(); for (const a of s.M) { const [id, d, x, y, hp, dir, mv, agg, atkS, skS] = a; ms.add(id); let m = mons.get(id); if (!m) { m = { x, y, born: performance.now(), atkS, skS }; mons.set(id, m); } if (atkS && atkS !== m.atkS) m.atkAt = performance.now(); if (skS && skS !== m.skS) m.skAt = performance.now(); Object.assign(m, { id, d, tx: x, ty: y, hp, dir, mv, agg, atkS, skS }); }
   for (const k of mons.keys()) if (!ms.has(k)) mons.delete(k);
@@ -192,7 +192,7 @@ function attack(target) {
   swing = { t: now, ax, ay, ranged: me.st.ranged };
   socket.emit('attack', { ax, ay });
 }
-let mouseSeen = 0; cvs.addEventListener('mousemove', () => mouseSeen = performance.now());
+let mouseSeen = 0; addEventListener('mousemove', e => { mouse.x = e.clientX; mouse.y = e.clientY; mouseSeen = performance.now(); });
 function castSkill(i) {
   if (!me) return; const id = (me.skills || [])[i]; const sk = defs.skills[id]; if (!sk) return toast(i === 0 && !(me.skills || []).length ? '배운 스킬이 없어요. 마법사에게 스킬북을 사 보세요!' : '빈 슬롯이에요');
   if (me.lv < (+sk.lv || 1)) return toast(`레벨 ${sk.lv} 이상 필요해요`);
@@ -318,21 +318,35 @@ function renderInv() {
 
 // ---------------- 퀘스트 ----------------
 // ---------------- 퀘스트 ----------------
-function qObjText(o) { const it = defs.items[o.item], m = defs.monDefs[o.mon], n = defs.npcs[o.npc];
-  return { kill: `${m ? m.name : '?'} 처치`, item: `${it ? it.name : '?'} ${o.take ? '가져다주기' : '모으기'}`, talk: `${n ? n.name : '?'}와(과) 대화`, visit: o.label || `(${o.x}, ${o.y}) 근처 가 보기`, level: `레벨 ${o.lv} 달성` }[o.type] || '?'; }
-function qStatus(q) { const st = me.quests[q.id]; return q.objs.map((o, i) => { let cur = 0; if (o.type === 'item') cur = me.inv.filter(e => e.id === o.item).reduce((a, e) => a + e.n, 0); else if (o.type === 'level') cur = me.lv; else cur = (st && st.k && st.k[i]) || 0; const need = o.type === 'level' ? o.lv : o.type === 'talk' || o.type === 'visit' ? 1 : o.n; return { cur: Math.min(cur, need), need, ok: cur >= need }; }); }
-function qCanAccept(q) { const st = me.quests[q.id]; if (st && !st.done) return false; if (st && st.done && !q.repeat) return false; if (me.lv < (q.req.lv || 1)) return false; if (q.req.after && !(me.quests[q.req.after] && me.quests[q.req.after].done)) return false; return true; }
-function qLocked(q) { const st = me.quests[q.id]; if (st) return ''; if (q.req.after && !(me.quests[q.req.after] && me.quests[q.req.after].done)) return 'hidden'; if (me.lv < (q.req.lv || 1)) return `Lv.${q.req.lv} 필요`; return ''; }
-function qReward(q) { const R = q.rewards || {}; const r = (R.items || []).map(e => `${(defs.items[e.id] || {}).name || '?'}${e.n > 1 ? ' ×' + e.n : ''}`); if (+R.gold) r.push(R.gold + 'G'); if (+R.exp) r.push('EXP ' + R.exp); if (R.skill && defs.skills[R.skill]) r.push('스킬 ' + defs.skills[R.skill].name); if (R.skin && defs.skins[R.skin]) r.push('외형 ' + defs.skins[R.skin].name); if (+R.karma > 0) r.push('선행 +' + R.karma); return r.join(', ') || '감사의 마음'; }
-function qObjLines(q) { const ss = qStatus(q); return q.objs.map((o, i) => `${ss[i].ok ? '✅' : '▫️'} ${qObjText(o)}${ss[i].need > 1 ? ` (${ss[i].cur}/${ss[i].need})` : ''}`).join('\n'); }
-function npcMark(n) { let mark = ''; for (const q of n.quests || []) { const st = me.quests[q.id]; if (st && !st.done && qStatus(q).every(x => x.ok)) return '❓'; if (!mark && qCanAccept(q)) mark = '❗'; } return mark; }
+const QCAT = { main: ['⭐', '메인', '#ffd45a'], side: ['📜', '서브', '#9fe2ff'], daily: ['🔁', '일일', '#7ee787'], event: ['🎉', '이벤트', '#ff9ad8'], hunt: ['⚔️', '토벌', '#ff8a6a'], craft: ['🔨', '제작', '#d8b07a'] };
+function qObjText(o) { const it = defs.items[o.item], m = defs.monDefs[o.mon], n = defs.npcs[o.npc], z = (defs.zones || {})[o.zone], iz = (defs.zones || {})[o.inZone]; const nm = x => x ? x.name : '?'; const any = (x, a) => x ? x.name : a;
+  let t = { kill: `${o.boss ? '보스 ' : ''}${any(m, o.boss ? '아무 보스' : '아무 몬스터')} 처치`, item: `${nm(it)} ${o.take ? '가져다주기' : '모으기'}`, talk: `${nm(n)}와(과) 대화`, visit: o.label || `(${o.x}, ${o.y}) 근처 가 보기`, zone: `[${nm(z)}] 가 보기`, level: `레벨 ${o.lv} 달성`,
+    harvest: `${o.obj ? ((BO[o.obj] || (defs.objDefs || {})[o.obj] || {}).n || o.obj) : '아무거나'} 채집`, craft: `${any(it, (o.cat ? catLabel(o.cat) + ' ' : '') + '아무거나')} 만들기`, fish: `${any(it, '물고기')} 낚기`, build: `${any(it, '블록')} 설치`, use: `${any(it, '아이템')} 사용`, buy: `${any(it, '물건')} 사기`, sell: `${any(it, '물건')} 팔기`,
+    gold: `${o.n}G 모으기`, spend: `${o.n}G 내기 (완료 때 차감)`, pvp: `결투 승리`, equip: `${nm(it)} 장착`, skill: `${o.skill ? '스킬 ' + nm((defs.skills || {})[o.skill]) : '스킬'} 사용`, karma: `선행 점수 ${o.n}`, deliver: `${nm(it)} ${o.n}개를 ${nm(n)}에게 전달`, quest: `[${(qById(o.quest) || {}).title || '?'}] 완료`, mastery: `${catLabel(o.cat)} 숙련도 ${o.n}`, die: `쓰러지기` }[o.type] || '?';
+  if (o.label && o.type !== 'visit') t = o.label; const ex = []; if (iz) ex.push(`${iz.name}에서`); if (o.night) ex.push('밤에'); if (o.inv) ex.push('침공 중'); return (ex.length ? `(${ex.join('·')}) ` : '') + t; }
+function catLabel(c) { const x = (G.craftCats ? G.craftCats() : []).find(z => z.id === c); return x ? x.name : c === 'fish' ? '낚시' : (c || '제작'); }
+function qById(id) { for (const n of Object.values(defs.npcs)) for (const q of n.quests || []) if (q.id === id) return q; return null; }
+function qStatus(q) { const s = me.qi && me.qi.st[q.id]; if (s) return s; return q.objs.map(o => ({ cur: 0, need: o.type === 'level' ? o.lv : ['talk', 'visit', 'zone', 'deliver', 'equip', 'quest'].includes(o.type) ? 1 : o.n, ok: false })); }
+function qLockRaw(q) { return me.qi ? (me.qi.lock[q.id] || '') : ''; }
+function qCanAccept(q) { return qLockRaw(q) === ''; }
+function qLocked(q) { const l = qLockRaw(q); if (l === 'active' || l === 'done' || l === '') return ''; if (l === 'hidden' || q.hidden) return 'hidden'; if (l.startsWith('cd:')) { const m = +l.slice(3); return m >= 60 ? `${Math.ceil(m / 60)}시간 뒤 다시` : `${m}분 뒤 다시`; } return l; }
+function qReward(q) { const R = q.rewards || {}; const r = (R.items || []).map(e => `${(defs.items[e.id] || {}).name || '?'}${e.n > 1 ? ' ×' + e.n : ''}`); if ((R.choice || []).length) r.push('택1: ' + R.choice.map(e => `${(defs.items[e.id] || {}).name || '?'}${e.n > 1 ? '×' + e.n : ''}`).join(' / '));
+  if (+R.gold) r.push(R.gold + 'G'); if (+R.exp) r.push('EXP ' + R.exp); if (R.skill && defs.skills[R.skill]) r.push('스킬 ' + defs.skills[R.skill].name); if (R.skin && defs.skins[R.skin]) r.push('외형 ' + defs.skins[R.skin].name); if (+R.karma > 0) r.push('선행 +' + R.karma);
+  if ((R.recipes || []).length) r.push('레시피 ' + R.recipes.length + '개'); if (R.title) r.push(`칭호 〈${R.title}〉`); if (R.mcat && +R.mexp) r.push(`${catLabel(R.mcat)} 숙련 +${R.mexp}`); if (R.buff) r.push({ atk: '공격', spd: '속도', def: '방어' }[R.buff] + ' 버프'); if (R.heal) r.push('완전 회복'); if (R.tpx >= 0 && R.tpy >= 0) r.push('특별한 곳으로 이동'); return r.join(', ') || '감사의 마음'; }
+function qObjLines(q) { const ss = qStatus(q); return q.objs.map((o, i) => o.hidden && !ss[i].ok ? '▫️ ???' : `${ss[i].ok ? '✅' : '▫️'} ${qObjText(o)}${ss[i].need > 1 ? ` (${ss[i].cur}/${ss[i].need})` : ''}`).join('\n') + (q.global ? '\n🌍 서버 모두의 진행도예요' : '') + (me.qi && me.qi.left[q.id] != null ? `\n⏳ 남은 시간 ${fmtT(me.qi.left[q.id])}` : '') + (q.failDeath ? '\n💀 쓰러지면 실패' : ''); }
+function fmtT(s) { s = Math.max(0, s | 0); return s >= 3600 ? `${(s / 3600) | 0}시간 ${((s % 3600) / 60) | 0}분` : `${(s / 60) | 0}:${String(s % 60).padStart(2, '0')}`; }
+function npcMark(n) { let mark = ''; for (const nn of Object.values(defs.npcs)) for (const q of nn.quests || []) { const tn = q.turnin || nn.id; if (tn !== n.id) continue; const st = me.quests[q.id]; if (st && !st.done && qStatus(q).every(x => x.ok)) return '❓'; }
+  for (const q of n.quests || []) if (!mark && qCanAccept(q)) mark = QCAT[q.cat] && q.cat === 'main' ? '⭐' : '❗'; return mark; }
 G.npcMark = npcMark;
+let qTab = 'all';
 function renderQuests() {
   const el = $('#questList'); el.innerHTML = ''; let any = false;
-  for (const n of Object.values(defs.npcs)) for (const q of n.quests || []) { const st = me.quests[q.id]; if (!st || st.done) continue; any = true; const ok = qStatus(q).every(x => x.ok);
-    const c = document.createElement('div'); c.className = 'card'; c.innerHTML = `<div class="info"><b>${esc(q.title)}</b> <span class="small">— ${esc(n.name)}</span><div class="s" style="white-space:pre-line">${esc(qObjLines(q))}</div>${ok ? '<div style="color:#ffd45a">🏆 ' + esc(n.name) + '에게 보고하자!</div>' : ''}</div>`;
+  const tabs = document.createElement('div'); tabs.className = 'tabs'; for (const [k, nm] of [['all', '전체'], ...Object.entries(QCAT).map(([k, v]) => [k, v[0] + ' ' + v[1]])]) { const b = document.createElement('button'); b.textContent = nm; if (k === qTab) b.className = 'on'; b.onclick = () => { qTab = k; renderQuests(); }; tabs.appendChild(b); } el.appendChild(tabs);
+  if ((me.titles || []).length) { const ts = document.createElement('div'); ts.className = 'row small'; ts.innerHTML = `🏅 칭호 <select>${['', ...me.titles].map(t => `<option value="${esc(t)}" ${t === me.title ? 'selected' : ''}>${t ? '〈' + esc(t) + '〉' : '(없음)'}</option>`).join('')}</select>`; ts.querySelector('select').onchange = e => socket.emit('quest', { act: 'title', q: '', title: e.target.value }); el.appendChild(ts); }
+  for (const n of Object.values(defs.npcs)) for (const q of n.quests || []) { const st = me.quests[q.id]; if (!st || st.done) continue; if (qTab !== 'all' && (q.cat || 'side') !== qTab) continue; any = true; const ok = qStatus(q).every(x => x.ok); const C = QCAT[q.cat || 'side'] || QCAT.side; const tn = defs.npcs[q.turnin] || n;
+    const c = document.createElement('div'); c.className = 'card'; c.style.borderLeft = '3px solid ' + C[2]; c.innerHTML = `<div class="info"><b>${q.icon || C[0]} ${esc(q.title)}</b> <span class="small">— ${esc(n.name)}</span><div class="s" style="white-space:pre-line">${esc(qObjLines(q))}</div><div class="small" style="color:#cbb8ff">보상: ${esc(qReward(q))}</div>${ok ? '<div style="color:#ffd45a">🏆 ' + esc(tn.name) + '에게 보고하자!</div>' : ''}</div>`;
     const ab = document.createElement('button'); ab.textContent = '포기'; ab.className = 'danger'; ab.onclick = () => { if (confirm('포기할까요? (진행도가 사라져요)')) socket.emit('quest', { q: q.id, act: 'abandon' }); }; c.appendChild(ab); el.appendChild(c); }
-  if (!any) el.insertAdjacentHTML('beforeend', '<div class="small">진행 중인 퀘스트가 없어요. 머리 위에 ❗가 뜬 NPC를 찾아보세요.</div>');
+  if (!any) el.insertAdjacentHTML('beforeend', '<div class="small">진행 중인 퀘스트가 없어요. 머리 위에 ❗(⭐ 메인)가 뜬 NPC를 찾아보세요.</div>');
   const doneL = []; for (const n of Object.values(defs.npcs)) for (const q of n.quests || []) { const st = me.quests[q.id]; if (st && st.done) doneL.push(`✅ ${esc(q.title)}${q.repeat ? ' 🔁' : ''} <span class="small">(${esc(n.name)}${st.times > 1 ? ' · ' + st.times + '회' : ''})</span>`); }
   if (doneL.length) el.insertAdjacentHTML('beforeend', `<details style="margin-top:8px"><summary class="small" style="cursor:pointer">완료한 퀘스트 ${doneL.length}개</summary><div class="small" style="line-height:1.8">${doneL.join('<br>')}</div></details>`);
 }
@@ -351,12 +365,16 @@ function showLine(keepText) {
   const btn = (t, f, cls) => { const x = document.createElement('button'); x.textContent = t; x.onclick = f; if (cls) x.className = cls; b.appendChild(x); return x; };
   if (lines.length > 1) btn('💬 다음 대화', () => { dlgLine++; showLine(); });
   if (n.shop && n.shop.length) { btn('🛒 구매', () => { shopNpc = n; shopMode = 'buy'; renderShop(); }); btn('💰 판매', () => { shopNpc = n; shopMode = 'sell'; renderShop(); }); }
+  const finish = (q) => { const R = q.rewards || {}; const go = ch => { socket.emit('quest', { q: q.id, act: 'complete', choice: ch }); typeText((q.doneText || '고마워!') + `\n\n보상: ${qReward(q)}`); setTimeout(() => showLine(true), 300); };
+    if ((R.choice || []).length) { b.innerHTML = ''; dlgMode = 'prompt'; typeText('보상을 하나 골라 줘.'); R.choice.forEach((e, i) => { const it = defs.items[e.id] || {}; btn(`🎁 ${it.name || '?'}${e.n > 1 ? ' ×' + e.n : ''}`, () => go(i), 'on'); }); btn('↩️ 돌아가기', () => showLine()); } else go(-1); };
+  // 이 NPC에게 보고하는 다른 NPC의 퀘스트
+  for (const nn of Object.values(defs.npcs)) if (nn.id !== n.id) for (const q of nn.quests || []) { if (q.turnin !== n.id) continue; const st = me.quests[q.id]; if (st && !st.done && qStatus(q).every(x => x.ok)) btn(`🏆 ${q.title} 보고하기`, () => finish(q), 'on'); }
   for (const q of n.quests || []) {
-    const st = me.quests[q.id]; const lock = qLocked(q);
-    if (st && !st.done) { const ok = qStatus(q).every(x => x.ok);
-      if (ok) btn(`🏆 ${q.title} 완료하기`, () => { socket.emit('quest', { q: q.id, act: 'complete' }); typeText((q.doneText || '고마워!') + `\n\n보상: ${qReward(q)}`); setTimeout(() => showLine(true), 300); }, 'on');
-      else btn(`📜 ${q.title} (진행 중)`, () => typeText(`${q.prog || q.text || ''}\n\n${qObjLines(q)}`)); }
-    else if (qCanAccept(q)) btn(`❗ ${q.title}${st && st.done ? ' (반복)' : ''}`, () => { typeText(`${q.text || '부탁이 있어.'}\n\n[목표]\n${qObjLines(q)}\n\n[보상] ${qReward(q)}`); b.innerHTML = ''; dlgMode = 'prompt'; btn('✅ 수락하기', () => { socket.emit('quest', { q: q.id, act: 'accept' }); setTimeout(() => showLine(true), 250); }, 'on'); btn('↩️ 돌아가기', () => showLine()); });
+    const st = me.quests[q.id]; const lock = qLocked(q); const C = QCAT[q.cat || 'side'] || QCAT.side; const ic = q.icon || C[0];
+    if (st && !st.done) { const ok = qStatus(q).every(x => x.ok); const tn = defs.npcs[q.turnin];
+      if (ok && (!tn || tn.id === n.id)) btn(`🏆 ${q.title} 완료하기`, () => finish(q), 'on');
+      else btn(`${ic} ${q.title} (진행 중)`, () => typeText(`${q.prog || q.text || ''}\n\n${qObjLines(q)}${tn && tn.id !== n.id ? `\n\n📍 ${tn.name}에게 보고` : ''}`)); }
+    else if (qCanAccept(q)) btn(`${q.cat === 'main' ? '⭐' : '❗'} ${q.title}${st && st.done ? ' (반복)' : ''}`, () => { const R = q.req || {}; typeText(`${q.text || '부탁이 있어.'}\n\n[목표]\n${qObjLines(q)}\n\n[보상] ${qReward(q)}${q.timeLimit ? `\n⏳ 제한 시간 ${fmtT(q.timeLimit)}` : ''}${R.fee ? `\n💰 수락 비용 ${R.fee}G` : ''}${q.turnin && defs.npcs[q.turnin] ? `\n📍 ${defs.npcs[q.turnin].name}에게 보고` : ''}`); b.innerHTML = ''; dlgMode = 'prompt'; btn('✅ 수락하기', () => { socket.emit('quest', { q: q.id, act: 'accept' }); setTimeout(() => showLine(true), 250); }, 'on'); btn('↩️ 돌아가기', () => showLine()); });
     else if (lock && lock !== 'hidden') btn(`🔒 ${q.title} (${lock})`, () => typeText(`아직 이르네. (${lock})`));
   }
   btn('👋 닫기', () => { $('#dlgWin').classList.remove('show'); shopNpc = null; });
@@ -418,8 +436,10 @@ function update(dt, now) {
     const nx = pos.x + vx * sp * dt, ny = pos.y + vy * sp * dt;
     if (me.god) { pos.x = clamp(nx, 0.3, MAP.W - 0.3); pos.y = clamp(ny, 0.3, MAP.H - 0.3); }
     else { if (!blocked(nx, pos.y)) pos.x = nx; if (!blocked(pos.x, ny)) pos.y = ny; }
-    if (now - (swing ? swing.t : 0) > 250) { if (Math.abs(vx) > Math.abs(vy)) pos.dir = vx < 0 ? 1 : 2; else pos.dir = vy < 0 ? 3 : 0; }
+    if (!mouseSeen && now - (swing ? swing.t : 0) > 250) { if (Math.abs(vx) > Math.abs(vy)) pos.dir = vx < 0 ? 1 : 2; else pos.dir = vy < 0 ? 3 : 0; }
   }
+  // 시선: 마우스 커서 쪽 4방향 (마우스를 쓰는 동안)
+  if (mouseSeen && now - (swing ? swing.t : 0) > 120) { const w = screenToWorld(mouse.x, mouse.y); const ax = w.x - pos.x, ay = w.y - (pos.y - 0.45); if (Math.hypot(ax, ay) > 0.2) pos.dir = Math.abs(ax) > Math.abs(ay) ? (ax < 0 ? 1 : 2) : (ay < 0 ? 3 : 0); }
   if (now - lastSend > 66) { const k = pos.x.toFixed(2) + pos.y.toFixed(2) + pos.dir + pos.moving; if (k !== lastSent) { socket.emit('move', { x: pos.x, y: pos.y, dir: pos.dir, mv: pos.moving ? 1 : 0 }); lastSent = k; } lastSend = now; }
   const k = Math.min(1, dt * 12);
   for (const p of players.values()) { p.x += (p.tx - p.x) * k; p.y += (p.ty - p.y) * k; }
@@ -577,15 +597,15 @@ function drawPlayer(p, now, mine) {
   const swinging = sw && now - sw.t < 220;
   const witem = defs.items[p.wep]; const wsw = witem && witem.anims && witem.anims.swing;
   const drawW = () => { if (!p.wep || !witem || (skin && +skin.noWeapon)) return; if (swinging && wsw) return; const wim = ART.src(defs.items[p.wep].img, 'item'); if (!wim) return; const [sx, sy] = W2S(p.x, p.y + 0.05); ctx.save(); ctx.translate(sx, sy);
-    if (swinging && !(mine && sw.ranged)) { const k = (now - sw.t) / 220; const base = Math.atan2(sw.ay, sw.ax); ctx.rotate(base - 1.3 + k * 2.6 + Math.PI / 4); const hs = +witem.hold || 1, ar = (wim.height || wim.naturalHeight || 1) / (wim.width || wim.naturalWidth || 1); const ww = TS * 0.75 * hs / Math.max(1, ar), wh = ww * ar; ctx.drawImage(wim, 0, -wh, ww, wh); }
-    else { const fl = p.dir === 1; ctx.scale(fl ? -1 : 1, 1); const hs = +witem.hold || 1, ar = (wim.height || wim.naturalHeight || 1) / (wim.width || wim.naturalWidth || 1); const ww = TS * 0.5 * hs / Math.max(1, ar), wh = ww * ar; ctx.drawImage(wim, TS * 0.12, -TS * 0.05 - wh, ww, wh); }
+    if (swinging && !(mine && sw.ranged)) { const k = (now - sw.t) / 220; const base = Math.atan2(sw.ay, sw.ax); ctx.rotate(base - 1.3 + k * 2.6 + Math.PI / 4); const G0 = gripOf(witem), hs = +witem.hold || 1, ar = (wim.height || wim.naturalHeight || 1) / (wim.width || wim.naturalWidth || 1); const ww = TS * 0.75 * hs / Math.max(1, ar), wh = ww * ar; ctx.rotate(G0.rot); ctx.drawImage(wim, -G0.gx * ww, -G0.gy * wh, ww, wh); }
+    else { const fl = p.dir === 1; ctx.scale(fl ? -1 : 1, 1); const G0 = gripOf(witem), hs = +witem.hold || 1, ar = (wim.height || wim.naturalHeight || 1) / (wim.width || wim.naturalWidth || 1); const ww = TS * 0.5 * hs / Math.max(1, ar), wh = ww * ar; ctx.translate(TS * G0.hx, TS * G0.hy); ctx.rotate(G0.rot); ctx.drawImage(wim, -G0.gx * ww, -G0.gy * wh, ww, wh); }
     ctx.restore(); };
   if (p.dir === 3) drawW();
   const iw = im.width || im.naturalWidth || 16, ih = im.height || im.naturalHeight || 16; const breath = p.mv ? 0 : Math.sin(now / 520 + (p.x || 0)) * 0.025; const r = drawSprite(im, p.x, p.y + 0.45, TS * (skin ? (+skin.size || 1) * Math.min(1, iw / ih) * 1.15 : 1), { alpha: p.god ? 0.75 : 1, flip, sq: breath });
   if (p.dir !== 3) drawW();
   if (wsw && sw && now - sw.t < animDur(wsw) && !(mine && sw.ranged)) { const swi = animSrc(wsw, now - sw.t, false); if (swi) { const [sx, sy] = W2S(p.x + sw.ax * 0.7, p.y - 0.1 + sw.ay * 0.7); const w = TS * 1.6 * (wsw.sc || 1), h = w * (swi.height || swi.naturalHeight) / (swi.width || swi.naturalWidth); ctx.save(); ctx.translate(sx, sy); ctx.rotate(Math.atan2(sw.ay, sw.ax)); ctx.drawImage(swi, -w / 2, -h / 2, w, h); ctx.restore(); } }
   else if (swinging && !(mine && sw.ranged)) { const k = (now - sw.t) / 220; const [sx, sy] = W2S(p.x, p.y - 0.1); const base = Math.atan2(sw.ay, sw.ax); ctx.strokeStyle = `rgba(255,255,255,${0.8 * (1 - k)})`; ctx.lineWidth = TS * 0.12; ctx.beginPath(); ctx.arc(sx, sy, TS * 0.9, base - 0.9, base - 0.9 + 1.8 * Math.min(1, k * 1.6)); ctx.stroke(); }
-  if (r) tags.push(() => { const [sx] = W2S(p.x, 0); const ol = mine ? (me.outlaw || 0) > Date.now() : p.outlaw; const ka = mine ? me.karma : p.karma; const pv = mine ? me.pvp : p.pvp; const ttl = (pv ? '⚔️' : '') + (ol ? '☠' : ka >= 30 ? '[영웅] ' : ka >= 10 ? '[수호자] ' : ka <= -30 ? '[악당] ' : ''); label(`${p.adm ? '👑' : ''}${ttl}${p.name} Lv.${p.lv}`, sx, r.sy - 4 * D, ol ? '#ff4a4a' : mine ? '#ffd45a' : p.adm ? '#ffb23a' : '#ffffff', 9); if (!mine && p.hp < p.mhp) hpBar(sx, r.sy - 2 * D + 2 * D, TS * 0.8, p.hp / p.mhp, '#4ad86a');
+  if (r) tags.push(() => { const [sx] = W2S(p.x, 0); const ol = mine ? (me.outlaw || 0) > Date.now() : p.outlaw; const ka = mine ? me.karma : p.karma; const pv = mine ? me.pvp : p.pvp; const tt0 = mine ? me.title : p.title; const ttl = (tt0 ? '〈' + tt0 + '〉' : '') + (pv ? '⚔️' : '') + (ol ? '☠' : ka >= 30 ? '[영웅] ' : ka >= 10 ? '[수호자] ' : ka <= -30 ? '[악당] ' : ''); label(`${p.adm ? '👑' : ''}${ttl}${p.name} Lv.${p.lv}`, sx, r.sy - 4 * D, ol ? '#ff4a4a' : mine ? '#ffd45a' : p.adm ? '#ffb23a' : '#ffffff', 9); if (!mine && p.hp < p.mhp) hpBar(sx, r.sy - 2 * D + 2 * D, TS * 0.8, p.hp / p.mhp, '#4ad86a');
     const b = bubbles.get(p.sid); if (b && b.until > now) { ctx.font = `${11 * D}px Galmuri11, sans-serif`; const tw = Math.min(ctx.measureText(b.text).width, 220 * D); const bx = sx - tw / 2 - 6 * D, by = r.sy - 34 * D; ctx.fillStyle = '#fffffff0'; ctx.fillRect(bx, by, tw + 12 * D, 18 * D); ctx.fillStyle = '#1a1424'; ctx.textAlign = 'center'; ctx.fillText(b.text.length > 30 ? b.text.slice(0, 30) + '…' : b.text, sx, by + 13 * D); } });
 }
 function drawNpc(n, now) {
@@ -839,3 +859,6 @@ if ($('#bMusic')) { bgmBtn(); $('#bMusic').onclick = () => { BGM.unlock(); BGM.t
 if ($('#bgmVol')) { $('#bgmVol').value = Math.round(BGM.vol * 100); $('#bgmVol').oninput = e => { BGM.unlock(); BGM.setVolume(e.target.value / 100); if (BGM.muted) { BGM.toggleMute(); bgmBtn(); } }; }
 if ($('#bPvp')) $('#bPvp').onclick = () => socket.emit('pvpToggle');
 document.addEventListener('pointerdown', () => { if (typeof BGM !== 'undefined') BGM.unlock(); }, { once: true });
+
+function gripOf(it) { return { gx: it.gx == null ? 0 : +it.gx, gy: it.gy == null ? 1 : +it.gy, rot: (+it.grot || 0) * Math.PI / 180, hx: it.hx == null ? 0.12 : +it.hx, hy: it.hy == null ? -0.05 : +it.hy }; }
+G.gripOf = gripOf;
