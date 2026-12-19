@@ -32,7 +32,8 @@ cvs.addEventListener('wheel', e => { e.preventDefault(); SCALE = clamp(SCALE + (
 // ---------------- 공용 판정 ----------------
 const tDef = id => BT[id] ? ((defs.tileOver || {})[id] ? Object.assign({}, BT[id], defs.tileOver[id]) : BT[id]) : (defs.tileDefs[id] || BT.grass || {});
 const oDef = id => (id ? (BO[id] ? ((defs.objOver || {})[id] ? Object.assign({}, BO[id], defs.objOver[id], { kind: BO[id].kind }) : BO[id]) : defs.objDefs[id]) : null);
-function solidAt(tx, ty) { if (!MAP || tx < 0 || ty < 0 || tx >= MAP.W || ty >= MAP.H) return true; const i = ty * MAP.W + tx; if (tDef(MAP.ground[i]).solid) return true; const o = oDef(MAP.deco[i]); return !!(o && o.solid); }
+function solidAt(tx, ty) { if (!MAP || tx < 0 || ty < 0 || tx >= MAP.W || ty >= MAP.H) return true; const i = ty * MAP.W + tx; if (tDef(MAP.ground[i]).solid) return true; const o = oDef(MAP.deco[i]); if (o && o.solid) return true; return footAt(tx, ty); }
+function footAt(tx, ty) { for (let dy = 0; dy < 6; dy++) { const y = ty + dy; if (y >= MAP.H) break; for (let dx = -4; dx <= 4; dx++) { const x = tx + dx; if (x < 0 || x >= MAP.W || (dx === 0 && dy === 0)) continue; const o = MAP.deco[y * MAP.W + x]; if (!o) continue; const d = oDef(o); if (!d || !(+d.fw > 1 || +d.fh > 1)) continue; const hw = ((+d.fw || 1) - 1) >> 1; if (Math.abs(dx) <= hw && dy < (+d.fh || 1)) return true; } } return false; }
 function blocked(x, y, r = 0.28) { return solidAt(Math.floor(x - r), Math.floor(y - r)) || solidAt(Math.floor(x + r), Math.floor(y - r)) || solidAt(Math.floor(x - r), Math.floor(y + r)) || solidAt(Math.floor(x + r), Math.floor(y + r)); }
 function zoneAt(x, y) { for (const z of Object.values(defs.zones)) if (x >= z.x && y >= z.y && x < z.x + z.w && y < z.y + z.h) return z; return null; }
 G.solidAt = solidAt; G.zoneAt = zoneAt;
@@ -340,7 +341,7 @@ function renderQuests() {
 let dlgLine = 0, dlgNpc = null, shopMode = 'buy', typeT = null, dlgMode = 'main';
 function openNpc(n) {
   dlgNpc = n; dlgLine = 0; shopNpc = null; $('#shopList').innerHTML = ''; $('#dlgName').textContent = n.name; socket.emit('talk', { npc: n.id });
-  const pc = $('#dlgPic').getContext('2d'); pc.imageSmoothingEnabled = false; pc.clearRect(0, 0, 32, 32); const im = ART.src(n.img, 'npc', 0, 0); if (im) { const iw = im.width || im.naturalWidth, ih = im.height || im.naturalHeight; const s = Math.min(32 / iw, 32 / ih); pc.drawImage(im, (32 - iw * s) / 2, (32 - ih * s) / 2, iw * s, ih * s); }
+  const cvp = $('#dlgPic'); const im = ART.src(n.img, 'npc', 0, 0); const SZ = 144; cvp.width = SZ; cvp.height = SZ; const pc = cvp.getContext('2d'); pc.clearRect(0, 0, SZ, SZ); if (im) { const iw = im.width || im.naturalWidth || 1, ih = im.height || im.naturalHeight || 1; let s = Math.min(SZ / iw, SZ / ih); const small = Math.max(iw, ih) <= 64; if (small) s = Math.max(1, Math.floor(s)); pc.imageSmoothingEnabled = !small; pc.imageSmoothingQuality = 'high'; const dw = Math.round(iw * s), dh = Math.round(ih * s); pc.drawImage(im, Math.round((SZ - dw) / 2), Math.round((SZ - dh) / 2), dw, dh); }
   showLine(); openWin('dlgWin');
 }
 function typeText(t) { const el = $('#dlgText'); clearInterval(typeT); let i = 0; el.textContent = ''; typeT = setInterval(() => { i += 2; el.textContent = t.slice(0, i); if (i >= t.length) clearInterval(typeT); }, 18); }
@@ -463,7 +464,7 @@ function render(now) {
   // 지형
   for (let ty = Math.max(0, y0); ty <= Math.min(MAP.H - 1, y1); ty++) for (let tx = Math.max(0, x0); tx <= Math.min(MAP.W - 1, x1); tx++) {
     const i = ty * MAP.W + tx, id = MAP.ground[i]; let im; const tov = (defs.tileOver || {})[id]; const tCustom = tov && (tov.img || (tov.anims && tov.anims.idle));
-    if (BT[id] && !tCustom) im = ART.tile(id, ART.CELLT[id] ? (tx & 3) + (ty & 3) * 4 : (ART.hashi(tx, ty, 7) * 8) | 0, id === 'swamp' || id === 'void' ? f2 : f4);
+    if (BT[id] && !tCustom) im = ART.tile(id, ART.SUPERT[id] ? (tx & 7) + (ty & 7) * 8 : ART.CELLT[id] ? (tx & 3) + (ty & 3) * 4 : (ART.hashi(tx, ty, 7) * 8) | 0, id === 'swamp' || id === 'void' ? f2 : f4);
     else { const d = BT[id] ? tov : defs.tileDefs[id]; im = d ? (d.anims && d.anims.idle ? animSrc(d.anims.idle, now + (tx * 37 + ty * 91) % 400) : ART.src(d.img)) : null; if (d && +d.light) lights.push([tx + 0.5, ty + 0.5, 2, '#ffd27a']); }
     const sx = ox + tx * TS, sy = oy + ty * TS;
     if (im) ctx.drawImage(im, sx, sy, TS, TS); else { ctx.fillStyle = '#555'; ctx.fillRect(sx, sy, TS, TS); }
@@ -496,8 +497,8 @@ function render(now) {
   for (let ty = Math.max(0, y0); ty <= Math.min(MAP.H - 1, y1); ty++) for (let tx = Math.max(0, x0); tx <= Math.min(MAP.W - 1, x1); tx++) { const o = MAP.deco[ty * MAP.W + tx]; const r = o && ART.SHADOW[o]; if (!r) continue; ctx.beginPath(); ctx.ellipse(ox + (tx + 0.5) * TS + TS * 0.08, oy + (ty + 0.88) * TS, r * TS, r * TS * 0.38, 0, 0, 7); ctx.fill(); }
   // 정렬 그리기 목록
   const list = [];
-  for (let ty = Math.max(0, y0); ty <= Math.min(MAP.H - 1, y1); ty++) for (let tx = Math.max(0, x0); tx <= Math.min(MAP.W - 1, x1); tx++) {
-    const i = ty * MAP.W + tx, o = MAP.deco[i]; if (!o) continue; const od = oDef(o); if (!od) continue;
+  for (let ty = Math.max(0, y0); ty <= Math.min(MAP.H - 1, y1 + 8); ty++) for (let tx = Math.max(0, x0 - 5); tx <= Math.min(MAP.W - 1, x1 + 5); tx++) {
+    const i = ty * MAP.W + tx, o = MAP.deco[i]; if (!o) continue; const od = oDef(o); if (!od) continue; if ((ty > y1 || tx < x0 || tx > x1) && !(+od.fw > 1 || +od.fh > 1 || o === 'tree' || o === 'pine' || o === 'palm' || o === 'statue' || o === 'lamp' || o === 'monument')) continue;
     if (+od.light) lights.push([tx + 0.5, ty + 0.3, [0, 2.2, 3.4, 5][+od.light] || 2.2, o === 'portal' ? '#b06bff' : o === 'crystal' ? '#5ae0ff' : '#ffc46a']);
     list.push({ y: ty + 0.99, f: () => {
       if (BO[o] && !od.img && !(od.anims && od.anims.idle)) { let k = o; if (o === 'chest' && me.opened && me.opened[i]) k = 'chest_open'; const fr = (o === 'tree' || o === 'pine' || o === 'palm' || o === 'tallgrass') ? Math.floor(now / 420 + ART.hashi(tx, ty, 3) * 4) : f4; const im = ART.obj(k, fr); const px = TS / 16 / ART.K; const w = im.width * px, h = im.height * px; const sk = objShake.get(i); const jig = sk && now - sk < 200 ? Math.sin((now - sk) / 18) * px * 1.5 : 0; ctx.drawImage(im, Math.round(ox + (tx + 0.5) * TS - w / 2 + jig), oy + (ty + 1) * TS - h, w, h); }
@@ -576,8 +577,8 @@ function drawPlayer(p, now, mine) {
   const swinging = sw && now - sw.t < 220;
   const witem = defs.items[p.wep]; const wsw = witem && witem.anims && witem.anims.swing;
   const drawW = () => { if (!p.wep || !witem || (skin && +skin.noWeapon)) return; if (swinging && wsw) return; const wim = ART.src(defs.items[p.wep].img, 'item'); if (!wim) return; const [sx, sy] = W2S(p.x, p.y + 0.05); ctx.save(); ctx.translate(sx, sy);
-    if (swinging && !(mine && sw.ranged)) { const k = (now - sw.t) / 220; const base = Math.atan2(sw.ay, sw.ax); ctx.rotate(base - 1.3 + k * 2.6 + Math.PI / 4); ctx.drawImage(wim, 0, -TS * 0.75, TS * 0.75, TS * 0.75); }
-    else { const fl = p.dir === 1; ctx.scale(fl ? -1 : 1, 1); ctx.drawImage(wim, TS * 0.12, -TS * 0.55, TS * 0.5, TS * 0.5); }
+    if (swinging && !(mine && sw.ranged)) { const k = (now - sw.t) / 220; const base = Math.atan2(sw.ay, sw.ax); ctx.rotate(base - 1.3 + k * 2.6 + Math.PI / 4); const hs = +witem.hold || 1, ar = (wim.height || wim.naturalHeight || 1) / (wim.width || wim.naturalWidth || 1); const ww = TS * 0.75 * hs / Math.max(1, ar), wh = ww * ar; ctx.drawImage(wim, 0, -wh, ww, wh); }
+    else { const fl = p.dir === 1; ctx.scale(fl ? -1 : 1, 1); const hs = +witem.hold || 1, ar = (wim.height || wim.naturalHeight || 1) / (wim.width || wim.naturalWidth || 1); const ww = TS * 0.5 * hs / Math.max(1, ar), wh = ww * ar; ctx.drawImage(wim, TS * 0.12, -TS * 0.05 - wh, ww, wh); }
     ctx.restore(); };
   if (p.dir === 3) drawW();
   const iw = im.width || im.naturalWidth || 16, ih = im.height || im.naturalHeight || 16; const breath = p.mv ? 0 : Math.sin(now / 520 + (p.x || 0)) * 0.025; const r = drawSprite(im, p.x, p.y + 0.45, TS * (skin ? (+skin.size || 1) * Math.min(1, iw / ih) * 1.15 : 1), { alpha: p.god ? 0.75 : 1, flip, sq: breath });

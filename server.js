@@ -20,7 +20,7 @@ app.use(express.static(path.join(__dirname, 'public')));
 app.get('/health', (q, r) => r.send('ok'));
 app.get('/music/:id', (q, r) => { const d = world && world.musicData && world.musicData[q.params.id]; if (!d) return r.status(404).end(); const m = /^data:(audio\/[a-z0-9.+-]+);base64,(.*)$/is.exec(d); if (!m) return r.status(404).end(); r.set('Content-Type', m[1]); r.set('Cache-Control', 'public, max-age=86400'); r.send(Buffer.from(m[2], 'base64')); });
 const server = http.createServer(app);
-const io = new Server(server, { maxHttpBufferSize: 25e6 });
+const io = new Server(server, { maxHttpBufferSize: 25e6, perMessageDeflate: { threshold: 2048 } });
 
 // ---------------- 기본 지급 타일 / 오브젝트 (그림은 클라이언트가 그림) ----------------
 const BT = {
@@ -45,6 +45,7 @@ const BO = {
   door: { n: '문' }, bed: { n: '침대', solid: 1, kind: 'bed' }, table: { n: '탁자', solid: 1 },
   stump: { n: '그루터기', solid: 1 }, storage: { n: '보관함', solid: 1, kind: 'storage' }, stall: { n: '노점', solid: 1, kind: 'stall' },
   flag: { n: '영토 깃발', solid: 1, kind: 'claim' }, board: { n: '공동 프로젝트 게시판', solid: 1, kind: 'board' }, monument: { n: '세계의 비석', solid: 1, light: 1, kind: 'monument' },
+  house: { n: '목조 주택', solid: 1, fw: 7, fh: 4 }, house2: { n: '돌집', solid: 1, fw: 7, fh: 4 }, house3: { n: '통나무집', solid: 1, fw: 7, fh: 4 }, inn: { n: '여관', solid: 1, fw: 9, fh: 5 },
   anvil: { n: '모루', solid: 1, kind: 'station' }, workbench: { n: '작업대', solid: 1, kind: 'station' },
   pot: { n: '요리솥', solid: 1, light: 1, kind: 'station' }, furnace: { n: '용광로', solid: 1, light: 2, kind: 'station' }, alchemy: { n: '연금술대', solid: 1, light: 1, kind: 'station' }, loom: { n: '베틀', solid: 1, kind: 'station' },
   wwall: { n: '나무 벽', solid: 1 }, swall: { n: '돌 벽', solid: 1 }, rubble: { n: '잔해', solid: 1, kind: 'rubble' },
@@ -124,6 +125,9 @@ function generate(w, seed) {
   }
   buildVillage(w);
 }
+// 집 놓기: (ax, ay) = 문이 있는 아래 가운데 칸
+function placeHouse(w, ax, ay, kind) { const d = BO[kind]; const hw = (d.fw - 1) >> 1; for (let y = ay - d.fh + 1; y <= ay; y++) for (let x = ax - hw; x <= ax + hw; x++) { setT(w, x, y, null, ''); if (['water', 'deep', 'lava', 'swamp'].includes(w.ground[y * w.W + x])) w.ground[y * w.W + x] = 'grass'; } for (let y = ay - d.fh - 3; y < ay - d.fh + 1; y++) for (let x = ax - hw; x <= ax + hw; x++) { if (x < 0 || y < 0 || x >= w.W || y >= w.H) continue; const o = w.deco[y * w.W + x]; if (o && o !== 'flowers' && o !== 'tallgrass') w.deco[y * w.W + x] = ''; }
+  setT(w, ax, ay, null, kind); setT(w, ax, ay + 1, 'path', ''); setT(w, ax - 2, ay + 1, null, 'flowers'); setT(w, ax + 2, ay + 1, null, 'barrel'); }
 function setT(w, x, y, t, o) { if (x < 0 || y < 0 || x >= w.W || y >= w.H) return; const i = y * w.W + x; if (t) w.ground[i] = t; if (o !== undefined) w.deco[i] = o; }
 function buildVillage(w) {
   const cx = Math.floor(w.W / 2), cy = Math.floor(w.H / 2);
@@ -138,12 +142,7 @@ function buildVillage(w) {
     }
     void y;
   }
-  const house = (hx, hy) => {
-    for (let y = 0; y < 5; y++) for (let x = 0; x < 6; x++) setT(w, hx + x, hy + y, y < 2 ? 'roof' : 'brick', '');
-    setT(w, hx + 2, hy + 4, 'wood', 'door');
-    setT(w, hx + 2, hy + 5, 'path', ''); setT(w, hx + 4, hy + 5, 'grass', 'flowers');
-  };
-  house(cx - 11, cy - 8); house(cx + 5, cy - 8); house(cx - 11, cy + 3);
+  placeHouse(w, cx - 8, cy - 4, 'house'); placeHouse(w, cx + 8, cy - 4, 'house2'); placeHouse(w, cx - 8, cy + 7, 'house3');
   // 광장
   for (let y = cy - 3; y <= cy + 4; y++) for (let x = cx - 3; x <= cx + 4; x++) setT(w, x, y, 'path', '');
   setT(w, cx + 3, cy - 3, null, 'well');
@@ -155,6 +154,72 @@ function buildVillage(w) {
   setT(w, cx + 12, cy - 2, null, 'chest'); w.meta[(cy - 2) * w.W + cx + 12] = { items: [{ id: 'it_potion', n: 3 }], gold: 30 };
 }
 
+const BIG_W = 360, BIG_H = 280;
+function expandWorld(w, nW, nH) {
+  const oW = w.W, oH = w.H, ox = Math.floor((nW - oW) / 2), oy = Math.floor((nH - oH) / 2); const r = rng(w.seed2 || 7777); const h = makeNoise(r), m = makeNoise(r), t2 = makeNoise(r);
+  const g = new Array(nW * nH), d = new Array(nW * nH).fill('');
+  const moveI = i => { const x = i % oW, y = Math.floor(i / oW); return (y + oy) * nW + x + ox; };
+  for (let y = 0; y < nH; y++) for (let x = 0; x < nW; x++) { const I = y * nW + x; const lx = x - ox, ly = y - oy;
+    if (lx >= 0 && ly >= 0 && lx < oW && ly < oH) { g[I] = w.ground[ly * oW + lx]; d[I] = w.deco[ly * oW + lx]; continue; }
+    // 옛 섬 둘레는 바다, 지도 가장자리도 바다
+    const dxr = Math.max(0, ox - x, x - (ox + oW - 1)), dyr = Math.max(0, oy - y, y - (oy + oH - 1)); const dr = Math.hypot(dxr, dyr); const edge = Math.min(x, y, nW - 1 - x, nH - 1 - y);
+    let e = h(x / 30, y / 30) * 0.75 + h(x / 11 + 50, y / 11 + 50) * 0.3 + 0.08 - Math.max(0, 1 - dr / 10) * 0.6 - Math.max(0, 1 - edge / 14) * 0.7;
+    const mo = m(x / 18 + 40, y / 18 + 40), temp = (y / nH) + (t2(x / 40, y / 40) - 0.5) * 0.25;
+    let tt = 'grass';
+    if (e < 0.3) tt = 'deep'; else if (e < 0.36) tt = 'water'; else if (e < 0.4) tt = 'sand';
+    else if (temp < 0.22) tt = e > 0.72 ? 'ice' : e > 0.62 ? 'stone' : 'snow';
+    else if (temp > 0.8) tt = e > 0.74 ? (mo < 0.45 ? 'lava' : 'stone') : e > 0.62 ? 'stone' : (mo < 0.55 ? 'sand' : 'dirt');
+    else if (e > 0.75) tt = mo < 0.3 ? 'lava' : 'snow'; else if (e > 0.64) tt = 'stone';
+    else if (mo > 0.68 && e < 0.5) tt = 'swamp'; else if (mo > 0.55) tt = 'grass2'; else if (mo < 0.28) tt = 'dirt';
+    g[I] = tt; const rr = r(); let o = '';
+    if (tt === 'grass') o = rr < 0.04 ? 'tree' : rr < 0.065 ? 'flowers' : rr < 0.09 ? 'tallgrass' : rr < 0.097 ? 'rock' : rr < 0.105 ? 'bush' : '';
+    else if (tt === 'grass2') o = rr < 0.24 ? (r() < 0.5 ? 'tree' : 'pine') : rr < 0.28 ? 'bush' : rr < 0.3 ? 'mushroom' : rr < 0.34 ? 'tallgrass' : '';
+    else if (tt === 'stone') o = rr < 0.08 ? 'rock' : rr < 0.09 ? 'crystal' : '';
+    else if (tt === 'snow') o = rr < 0.08 ? 'pine' : rr < 0.09 ? 'rock' : '';
+    else if (tt === 'sand') o = rr < 0.02 ? 'cactus' : rr < 0.03 ? 'palm' : rr < 0.035 ? 'rock' : '';
+    else if (tt === 'dirt') o = rr < 0.02 ? 'dead' : rr < 0.04 ? 'rock' : rr < 0.05 ? 'bush' : '';
+    else if (tt === 'swamp') o = rr < 0.07 ? 'dead' : rr < 0.1 ? 'mushroom' : '';
+    d[I] = o; }
+  // 좌표 옮기기
+  const meta = {}; for (const [k, v] of Object.entries(w.meta || {})) { if (v && v.warp) v.warp = { x: v.warp.x + ox, y: v.warp.y + oy }; meta[moveI(+k)] = v; } w.meta = meta;
+  for (const key of ['built', 'crops']) { const o2 = {}; for (const [k, v] of Object.entries(w[key] || {})) o2[moveI(+k)] = v; w[key] = o2; }
+  for (const e of w.regrow || []) e.i = moveI(e.i); for (const e of w.ruins || []) e.i = moveI(e.i);
+  for (const c of [w.npcs, w.spawns, w.zones, w.claims]) for (const v of Object.values(c || {})) { v.x += ox; v.y += oy; }
+  for (const p of Object.values(w.players || {})) { if (typeof p.x === 'number') { p.x += ox; p.y += oy; } if (p.home) p.home = { x: p.home.x + ox, y: p.home.y + oy }; }
+  for (const it of Object.values(w.items || {})) if (it.effect === 'teleport') { it.tx = (+it.tx || 0) + ox; it.ty = (+it.ty || 0) + oy; }
+  w.settings.spawnX += ox; w.settings.spawnY += oy; if (w.state) w.state.inv = null;
+  w.W = nW; w.H = nH; w.ground = g; w.deco = d;
+  decorateNewLands(w, r, { x: ox, y: oy, w: oW, h: oH });
+  return { ox, oy };
+}
+// 새 대륙: 마을 3곳 · 유적 · 다리 길 · 몬스ter 스폰존
+function decorateNewLands(w, r, old) {
+  const W = w.W, H = w.H; const inOld = (x, y) => x >= old.x - 6 && y >= old.y - 6 && x < old.x + old.w + 6 && y < old.y + old.h + 6;
+  const land = (x, y) => { const t = w.ground[y * W + x]; return t && !['deep', 'water', 'lava'].includes(t); };
+  const okArea = (cx, cy, rx, ry) => { for (let y = cy - ry; y <= cy + ry; y++) for (let x = cx - rx; x <= cx + rx; x++) { if (x < 2 || y < 2 || x >= W - 2 || y >= H - 2 || inOld(x, y) || !land(x, y)) return false; } return true; };
+  const find = (pred, rx, ry, tries = 4000) => { for (let k = 0; k < tries; k++) { const x = 10 + Math.floor(r() * (W - 20)), y = 10 + Math.floor(r() * (H - 20)); if (pred(x, y) && okArea(x, y, rx, ry)) return { x, y }; } return null; };
+  const road = (ax, ay, bx, by) => { let x = ax, y = ay; let n = 0; while ((x !== bx || y !== by) && n++ < 900) { if (Math.abs(bx - x) > Math.abs(by - y)) x += Math.sign(bx - x); else y += Math.sign(by - y); for (const [xx, yy] of [[x, y], [x + 1, y]]) { if (xx < 1 || yy < 1 || xx >= W - 1 || yy >= H - 1) continue; const i = yy * W + xx; const t = w.ground[i]; if (BO[w.deco[i]] && (+BO[w.deco[i]].fw > 1)) continue; if (t === 'water' || t === 'deep') { w.ground[i] = 'bridge'; w.deco[i] = ''; } else if (t !== 'lava' && !['path', 'bridge', 'farm'].includes(t)) { w.ground[i] = 'path'; if (!w.built[i]) w.deco[i] = ''; } } } };
+  const names = [['❄️ 서리 마을', (x, y) => y < H * 0.3], ['🌵 모래바람 마을', (x, y) => y > H * 0.7], ['🌲 숲속 마을', (x, y) => x < W * 0.3 || x > W * 0.7]];
+  const villages = [];
+  for (const [nm, pred] of names) { const p = find(pred, 13, 15); if (!p) continue; const { x: cx, y: cy } = p; villages.push(p);
+    for (let y = cy - 10; y <= cy + 15; y++) for (let x = cx - 13; x <= cx + 13; x++) { const i = y * W + x; if (['snow', 'ice', 'sand', 'dirt', 'stone', 'swamp', 'grass2'].includes(w.ground[i]) && Math.abs(x - cx) < 12 && y - cy < 15 && cy - y < 9) w.ground[i] = nm.includes('모래') ? 'sand' : nm.includes('서리') ? 'snow' : 'grass'; w.deco[i] = ''; }
+    for (let y = cy - 2; y <= cy + 3; y++) for (let x = cx - 3; x <= cx + 4; x++) w.ground[y * W + x] = 'path';
+    placeHouse(w, cx - 8, cy - 3, nm.includes('서리') ? 'house3' : 'house'); placeHouse(w, cx + 9, cy - 3, 'house2'); placeHouse(w, cx, cy + 14, 'inn'); for (let y = cy + 4; y <= cy + 4; y++) for (let x = cx - 1; x <= cx + 1; x++) w.ground[y * W + x] = 'path';
+    setT(w, cx + 3, cy - 2, null, 'well'); setT(w, cx - 2, cy + 2, null, 'campfire'); setT(w, cx - 3, cy - 2, null, 'lamp'); setT(w, cx + 4, cy + 3, null, 'lamp'); setT(w, cx + 2, cy + 3, null, 'sign'); w.meta[(cy + 3) * W + cx + 2] = { text: nm + '\n여행자를 환영합니다!' };
+    const zid = uid('zn'); w.zones[zid] = { id: zid, name: nm.replace(/^\S+ /, ''), x: cx - 13, y: cy - 10, w: 27, h: 27, color: '#7ee787', safe: 1, sub: '새 대륙의 마을' }; }
+  // 길: 마을 ↔ 옛 섬 중심
+  const hc = { x: old.x + Math.floor(old.w / 2), y: old.y + Math.floor(old.h / 2) };
+  for (const v of villages) road(v.x, v.y + 1, hc.x, hc.y);
+  // 유적 (부서진 석상 · 묘비 · 잔해 · 보물상자)
+  for (let k = 0; k < 6; k++) { const p = find(() => true, 4, 4); if (!p) continue; for (let j = 0; j < 14; j++) { const x = p.x + Math.floor(r() * 9) - 4, y = p.y + Math.floor(r() * 9) - 4; const i = y * W + x; w.ground[i] = r() < 0.6 ? 'path' : w.ground[i]; w.deco[i] = ['rubble', 'grave', 'rubble', 'statue', 'crate', ''][Math.floor(r() * 6)]; } const ci = p.y * W + p.x; w.deco[ci] = 'chest'; w.meta[ci] = { items: [{ id: 'it_gem', n: 1 }, { id: 'it_potion', n: 2 }], gold: 120 }; }
+  // 스폰존
+  const sp = (mon, pred, max, rad = 6, respawn = 18) => { if (!w.monDefs[mon]) return; for (let k = 0; k < 3000; k++) { const x = 5 + Math.floor(r() * (W - 10)), y = 5 + Math.floor(r() * (H - 10)); if (inOld(x, y)) continue; const i = y * W + x; if (!pred(w.ground[i], w.deco[i], x, y)) continue; if (Object.values(w.zones).some(z => x >= z.x - 8 && y >= z.y - 8 && x < z.x + z.w + 8 && y < z.y + z.h + 8)) continue; const id = uid('sp'); w.spawns[id] = { id, mon, x, y, r: rad, max, respawn }; return; } };
+  for (let k = 0; k < 4; k++) sp('mo_wolf', g => g === 'grass2', 4); for (let k = 0; k < 3; k++) sp('mo_goblin', g => g === 'grass2' || g === 'dirt', 4);
+  for (let k = 0; k < 4; k++) sp('mo_slime', g => g === 'grass', 5); for (let k = 0; k < 3; k++) sp('mo_mush', g => g === 'grass2', 4);
+  for (let k = 0; k < 4; k++) sp('mo_snake', g => g === 'sand', 4); for (let k = 0; k < 3; k++) sp('mo_skel', g => g === 'sand' || g === 'dirt', 4);
+  for (let k = 0; k < 3; k++) sp('mo_ghost', g => g === 'swamp', 4); for (let k = 0; k < 3; k++) sp('mo_bat', g => g === 'stone' || g === 'snow', 5);
+  for (let k = 0; k < 3; k++) sp('mo_imp', g => g === 'stone', 4); sp('mo_dragon', (g, o, x, y) => g === 'stone' && y > H * 0.7, 1, 4, 600); sp('mo_golem', (g, o, x, y) => g === 'snow' && y < H * 0.3, 1, 4, 600);
+}
 function findSpot(w, pred, r, near, tries = 3000) {
   for (let k = 0; k < tries; k++) {
     let x, y;
@@ -270,7 +335,7 @@ function seedMMO(w) {
 function defaultWorld(seed = 1234) {
   const w = { ver: 1, W: 160, H: 120, ground: [], deco: [], meta: {}, tileDefs: {}, objDefs: {}, monDefs: {}, items: {}, npcs: {}, spawns: {}, zones: {}, skills: {}, skins: {}, recipes: {}, projects: {}, objOver: {}, tileOver: {}, claims: {}, built: {}, crops: {}, regrow: [], market: {}, eco: {}, chron: [], firsts: {}, ruins: [], state: { threat: 20, inv: null, buff: null, looted: 0 },
     settings: { pvp: 'flag', respawnMul: 0.7, spawnX: 80, spawnY: 61, weather: 'clear', time: 'cycle', dayLen: 12, expMul: 1, dropMul: 1, goldMul: 1, motd: '행복한 픽셀 월드에 오신 걸 환영해요!', worldName: '픽셀 크래프트 월드' }, players: {} };
-  generate(w, seed); seedContent(w); seedSkills(w); seedMMO(w); return w;
+  generate(w, seed); seedContent(w); seedSkills(w); seedMMO(w); w.seed2 = seed + 1; return w;
 }
 
 // ---------------- 저장 / 불러오기 ----------------
@@ -356,6 +421,19 @@ function seedV5(w) {
   if (w.settings.pvp === 'off') w.settings.pvp = 'flag';
   w.ver = 5;
 }
+function seedV6(w) {
+  const M = (id, o) => { if (!w.monDefs[id]) w.monDefs[id] = Object.assign({ id, hp: 20, atk: 4, def: 0, speed: 1.5, exp: 5, gold: 3, aggro: 5, behavior: 'melee', size: 1, boss: 0, fly: 0, night: 0, drops: [] }, o); };
+  M('mo_mush', { name: '버섯돌이', img: 'b:mushroom', hp: 55, atk: 9, def: 3, speed: 1.4, exp: 20, gold: 8, aggro: 5, drops: [{ item: 'it_shroom', chance: 0.7 }, { item: 'it_herb', chance: 0.3 }] });
+  M('mo_snake', { name: '모래 독사', img: 'b:snake', hp: 65, atk: 14, def: 2, speed: 2.4, exp: 26, gold: 10, aggro: 6, drops: [{ item: 'it_rawmeat', chance: 0.3 }, { item: 'it_gem', chance: 0.02 }] });
+  M('mo_imp', { name: '임프', img: 'b:imp', hp: 95, atk: 18, def: 5, speed: 2.2, exp: 48, gold: 25, behavior: 'ranged', aggro: 8, drops: [{ item: 'it_bpotion', chance: 0.2 }, { item: 'it_ingot', chance: 0.1 }] });
+  M('mo_dragon', { name: '화산 드래곤', img: 'b:dragon', hp: 2600, atk: 45, def: 18, speed: 1.6, exp: 2000, gold: 1500, size: 2.2, boss: 1, aggro: 9, behavior: 'ranged', drops: [{ item: 'it_gem', chance: 1 }, { item: 'it_ring', chance: 0.5 }, { item: 'it_feast', chance: 0.5 }] });
+  // 옛 벽돌 집 → 진짜 집으로
+  const cx = Math.floor(w.W / 2), cy = Math.floor(w.H / 2); let k = 0;
+  for (const [hx, hy] of [[cx - 11, cy - 8], [cx + 5, cy - 8], [cx - 11, cy + 3]]) { const i0 = hy * w.W + hx; if (w.ground[i0] !== 'roof' && w.ground[i0 + w.W * 2] !== 'brick') continue;
+    for (let y = hy; y < hy + 5; y++) for (let x = hx; x < hx + 6; x++) { const i = y * w.W + x; if (['roof', 'brick', 'wood'].includes(w.ground[i])) w.ground[i] = 'grass'; if (w.deco[i] === 'door') w.deco[i] = ''; }
+    placeHouse(w, hx + 3, hy + 4, ['house', 'house2', 'house3'][k++ % 3]); }
+  w.ver = 6;
+}
 function normalizeWorld(w) {
   for (const k of ['meta', 'tileDefs', 'objDefs', 'monDefs', 'items', 'npcs', 'spawns', 'zones', 'players', 'skills', 'skins', 'recipes', 'projects', 'claims', 'built', 'crops', 'market', 'eco', 'firsts', 'objOver', 'tileOver', 'music', 'musicData']) w[k] = w[k] || {};
   for (const k of ['regrow', 'chron', 'ruins']) w[k] = w[k] || [];
@@ -366,6 +444,8 @@ function normalizeWorld(w) {
   for (const p of Object.values(w.players)) { p.quests = p.quests || {}; for (const [k, v] of Object.entries(p.quests)) if (w.npcs[k] && v && v.n !== undefined) { p.quests[k + '_q'] = { k: [v.n], done: !!v.done }; delete p.quests[k]; } }
   if ((w.ver || 1) < 4) seedQuests(w);
   if ((w.ver || 1) < 5) seedV5(w);
+  if ((w.ver || 1) < 6) seedV6(w);
+  if (w.W < BIG_W && !w.noExpand) { expandWorld(w, BIG_W, BIG_H); w.expanded = Date.now(); }
   if (!w.settings.pvp) w.settings.pvp = 'flag'; if (w.settings.maxClaims == null) w.settings.maxClaims = 1; if (w.items.it_b_flag) w.items.it_b_flag.desc = String(w.items.it_b_flag.desc || '').replace(/\(최대 \d+개?\)/, '(1인 1개)'); if (w.settings.respawnMul == null) w.settings.respawnMul = 0.7;
   return w;
 }
@@ -405,8 +485,10 @@ function harvestOf(o) {
 const cleanDrops = a => (Array.isArray(a) ? a : []).slice(0, 10).map(d => [str(d[0]), num(d[1], 1, 0, 99) | 0, num(d[2], 1, 0, 99) | 0, num(d[3], 1, 0, 1)]).filter(d => world.items[d[0]]).map(d => [d[0], Math.min(d[1], d[2]), Math.max(d[1], d[2]), d[3]]);
 function solidAt(tx, ty) {
   if (tx < 0 || ty < 0 || tx >= world.W || ty >= world.H) return true;
-  const i = ty * world.W + tx; if (tileDef(world.ground[i]).solid) return true; const o = objDef(world.deco[i]); return !!(o && o.solid);
+  const i = ty * world.W + tx; if (tileDef(world.ground[i]).solid) return true; const o = objDef(world.deco[i]); if (o && o.solid) return true; return footAt(tx, ty);
 }
+// 큰 건물: 기준 칸(아래 가운데) 기준 가로 fw · 세로 fh 칸이 막힘
+function footAt(tx, ty) { const W = world.W, H = world.H; for (let dy = 0; dy < 6; dy++) { const y = ty + dy; if (y >= H) break; for (let dx = -4; dx <= 4; dx++) { const x = tx + dx; if (x < 0 || x >= W || (dx === 0 && dy === 0)) continue; const o = world.deco[y * W + x]; if (!o) continue; const d = objDef(o); if (!d || !(+d.fw > 1 || +d.fh > 1)) continue; const hw = ((+d.fw || 1) - 1) >> 1; if (Math.abs(dx) <= hw && dy < (+d.fh || 1)) return true; } } return false; }
 function blocked(x, y, rad = 0.3) {
   return solidAt(Math.floor(x - rad), Math.floor(y - rad)) || solidAt(Math.floor(x + rad), Math.floor(y - rad)) || solidAt(Math.floor(x - rad), Math.floor(y + rad)) || solidAt(Math.floor(x + rad), Math.floor(y + rad));
 }
@@ -948,6 +1030,7 @@ io.on('connection', (so) => {
     if (!s) return; const e = s.p.inv[num(o.slot, -1)]; const i = num(o.i, -1) | 0; if (!e || !near(i, 5.5)) return; const it = world.items[e.id]; if (!it || (it.type !== 'block' && it.type !== 'seed')) return;
     const x = i % world.W, y = Math.floor(i / world.W);
     if (!canBuild(s, x, y)) return toast(s, '🚩 여기는 지을 수 없어요 (안전 구역이거나 남의 영토)', '#ff7a7a');
+    if (footAt(x, y)) return toast(s, '건물이 있는 자리예요', '#ff7a7a');
     if (it.type === 'block' && !s.admin && !world.settings.freeBuild && (objDef(it.place) || {}).kind !== 'claim') { const c = claimAt(x, y); if (!c || !(c.owner === s.key || (c.friends || []).includes(s.key))) return toast(s, '🚩 건축은 내 영토(또는 친구로 등록된 영토) 안에서만 할 수 있어요. 먼저 영토 깃발을 세우세요!', '#ff7a7a'); }
     for (const v of sessions.values()) if (Math.floor(v.x) === x && Math.floor(v.y) === y && it.type === 'block' && !String(it.place).startsWith('tile:')) return toast(s, '누군가 서 있어요');
     if (it.type === 'seed') { if (world.ground[i] !== 'farm' || world.deco[i]) return toast(s, '빈 밭에만 심을 수 있어요'); world.deco[i] = 'crop1'; world.crops[i] = { stage: 1, next: Date.now() + (+world.settings.cropTime || 60) * 1000, item: it.yield || 'it_wheat', by: s.key }; io.emit('tiles', { d: [[i, 'crop1']] }); }
@@ -1105,7 +1188,7 @@ io.on('connection', (so) => {
         if (o.obj !== undefined) { world.deco[i] = o.obj; io.emit('tiles', { d: [[i, o.obj]] }); }
         io.emit('meta', { i, m: v }); saveSoon(); break; }
       case 'tileDef': { const d = o.def || {}; const id = d.id && world.tileDefs[d.id] ? d.id : uid('tl'); const an = anims(d.anims, 'tile'); world.tileDefs[id] = { id, anims: an, n: str(d.n, 20) || '새 타일', img: img(d.img) || firstFrame(an, 'idle'), solid: d.solid ? 1 : 0, dmg: num(d.dmg, 0, 0, 999), heal: num(d.heal, 0, 0, 999), slow: d.slow ? 1 : 0, light: d.light ? 1 : 0, anim: d.anim ? 1 : 0 }; sendDefs('tileDefs'); so.emit('created', { k: 'tileDefs', id }); break; }
-      case 'objDef': { const d = o.def || {}; const id = d.id && world.objDefs[d.id] ? d.id : uid('ob'); const an = anims(d.anims, 'obj'); world.objDefs[id] = { id, anims: an, n: str(d.n, 20) || '새 오브젝트', img: img(d.img) || firstFrame(an, 'idle'), solid: d.solid ? 1 : 0, light: num(d.light, 0, 0, 3), kind: ['', 'chest', 'sign', 'heal', 'portal', 'storage', 'bed', 'stall', 'board', 'monument', 'station'].includes(d.kind) ? d.kind : '', scale: num(d.scale, 1, 0.5, 4), tall: d.tall ? 1 : 0, hItem: world.items[d.hItem] ? d.hItem : '', hMin: num(d.hMin, 1, 0, 99), hMax: num(d.hMax, 1, 0, 99), hHits: num(d.hHits, 3, 1, 99), hRegrow: num(d.hRegrow, 0, 0, 86400), drops: cleanDrops(d.drops), to: d.to && objDef(d.to) ? d.to : '' }; sendDefs('objDefs'); so.emit('created', { k: 'objDefs', id }); break; }
+      case 'objDef': { const d = o.def || {}; const id = d.id && world.objDefs[d.id] ? d.id : uid('ob'); const an = anims(d.anims, 'obj'); world.objDefs[id] = { id, anims: an, n: str(d.n, 20) || '새 오브젝트', img: img(d.img) || firstFrame(an, 'idle'), solid: d.solid ? 1 : 0, light: num(d.light, 0, 0, 3), kind: ['', 'chest', 'sign', 'heal', 'portal', 'storage', 'bed', 'stall', 'board', 'monument', 'station'].includes(d.kind) ? d.kind : '', scale: num(d.scale, 1, 0.5, 4), tall: d.tall ? 1 : 0, fw: num(d.fw, 1, 1, 9) | 0, fh: num(d.fh, 1, 1, 6) | 0, hItem: world.items[d.hItem] ? d.hItem : '', hMin: num(d.hMin, 1, 0, 99), hMax: num(d.hMax, 1, 0, 99), hHits: num(d.hHits, 3, 1, 99), hRegrow: num(d.hRegrow, 0, 0, 86400), drops: cleanDrops(d.drops), to: d.to && objDef(d.to) ? d.to : '' }; sendDefs('objDefs'); so.emit('created', { k: 'objDefs', id }); break; }
       case 'bulkDefs': { const k = o.k === 'objDefs' ? 'objDefs' : 'tileDefs'; for (const d of (o.defs || []).slice(0, 256)) { const id = uid(k === 'objDefs' ? 'ob' : 'tl'); world[k][id] = k === 'objDefs' ? { id, n: str(d.n, 20), img: img(d.img), solid: d.solid ? 1 : 0, light: 0, kind: '', scale: 1, tall: 0 } : { id, n: str(d.n, 20), img: img(d.img), solid: d.solid ? 1 : 0, dmg: 0, heal: 0, slow: 0 }; } sendDefs(k); break; }
       case 'del': { const k = o.k; const id = str(o.id); if (!['tileDefs', 'objDefs', 'monDefs', 'items', 'npcs', 'spawns', 'zones', 'skills', 'skins', 'recipes', 'projects', 'music'].includes(k)) return; delete world[k][id];
         if (k === 'monDefs') { for (const m of [...mons.values()]) if (m.d === id) mons.delete(m.id); for (const sp of Object.values(world.spawns)) { if (sp.list) sp.list = sp.list.filter(e => e.mon !== id); if (sp.mon === id) { if (sp.list && sp.list.length) sp.mon = sp.list[0].mon; else delete world.spawns[sp.id]; } } for (const z of Object.values(world.zones)) if (z.spawnTable && z.spawnTable.list) z.spawnTable.list = z.spawnTable.list.filter(e => e.mon !== id); sendDefs('spawns'); sendDefs('zones'); }
@@ -1120,7 +1203,7 @@ io.on('connection', (so) => {
         for (const m of mons.values()) if (m.d === id) m.hp = Math.min(m.hp, world.monDefs[id].hp);
         sendDefs('monDefs'); so.emit('created', { k: 'monDefs', id }); break; }
       case 'item': { const d = o.def || {}; const id = d.id && world.items[d.id] ? d.id : uid('it');
-        const an = anims(d.anims, 'item'); world.items[id] = { id, anims: an, skill: world.skills[d.skill] ? d.skill : '', place: d.place && (objDef(d.place) || (String(d.place).startsWith('tile:') && (BT[d.place.slice(5)] || world.tileDefs[d.place.slice(5)]))) ? d.place : '', yield: world.items[d.yield] ? d.yield : '', hits: num(d.hits, 3, 1, 99), name: str(d.name, 24) || '새 아이템', img: img(d.img) || firstFrame(an, 'icon') || 'b:gem', type: ITEM_TYPES.includes(d.type) ? d.type : 'material', atk: num(d.atk, 0, -1e5, 1e6), def: num(d.def, 0, -1e5, 1e6), hp: num(d.hp, 0, -1e5, 1e6), spd: num(d.spd, 0, -5, 6), heal: num(d.heal, 0, 0, 1e6), effect: ['heal', 'buff_atk', 'buff_spd', 'buff_def', 'home', 'exp', 'full', 'teleport', 'summon', 'box', 'gold', 'skin', 'food', 'learn', 'fish', 'mastery', 'cleanse', 'karma'].includes(d.effect) ? d.effect : '', fAtk: num(d.fAtk, 0, -1e4, 1e5), fDef: num(d.fDef, 0, -1e4, 1e5), fSpd: num(d.fSpd, 0, -3, 4), fMhp: num(d.fMhp, 0, -1e5, 1e6), regen: num(d.regen, 0, 0, 1e5), fDur: num(d.fDur, 60, 1, 7200), learn: (Array.isArray(d.learn) ? d.learn : [d.learn]).map(x => str(x)).filter(x => world.recipes[x]).slice(0, 20), mcat: str(d.mcat, 20), rodPow: num(d.rodPow, 1, 0.2, 10), tx: num(d.tx, 0, 0, 999) | 0, ty: num(d.ty, 0, 0, 999) | 0, mon: world.monDefs[d.mon] ? d.mon : '', skinId: world.skins[d.skinId] ? d.skinId : '', box: (d.box || []).slice(0, 12).map(e => ({ id: str(e.id), n: num(e.n, 1, 1, 999), chance: num(e.chance, 1, 0, 1) })).filter(e => world.items[e.id]), boxGold: num(d.boxGold, 0, 0, 1e7), ranged: d.ranged ? 1 : 0, proj: ['arrow', 'fire', 'ice', 'bubble'].includes(d.proj) ? d.proj : 'fire', cd: num(d.cd, 0, 0, 3000), price: num(d.price, 10, 0, 1e7), rarity: ['common', 'uncommon', 'rare', 'epic', 'legendary'].includes(d.rarity) ? d.rarity : 'common', desc: str(d.desc, 200) };
+        const an = anims(d.anims, 'item'); world.items[id] = { id, anims: an, hold: num(d.hold, 1, 0.2, 6), skill: world.skills[d.skill] ? d.skill : '', place: d.place && (objDef(d.place) || (String(d.place).startsWith('tile:') && (BT[d.place.slice(5)] || world.tileDefs[d.place.slice(5)]))) ? d.place : '', yield: world.items[d.yield] ? d.yield : '', hits: num(d.hits, 3, 1, 99), name: str(d.name, 24) || '새 아이템', img: img(d.img) || firstFrame(an, 'icon') || 'b:gem', type: ITEM_TYPES.includes(d.type) ? d.type : 'material', atk: num(d.atk, 0, -1e5, 1e6), def: num(d.def, 0, -1e5, 1e6), hp: num(d.hp, 0, -1e5, 1e6), spd: num(d.spd, 0, -5, 6), heal: num(d.heal, 0, 0, 1e6), effect: ['heal', 'buff_atk', 'buff_spd', 'buff_def', 'home', 'exp', 'full', 'teleport', 'summon', 'box', 'gold', 'skin', 'food', 'learn', 'fish', 'mastery', 'cleanse', 'karma'].includes(d.effect) ? d.effect : '', fAtk: num(d.fAtk, 0, -1e4, 1e5), fDef: num(d.fDef, 0, -1e4, 1e5), fSpd: num(d.fSpd, 0, -3, 4), fMhp: num(d.fMhp, 0, -1e5, 1e6), regen: num(d.regen, 0, 0, 1e5), fDur: num(d.fDur, 60, 1, 7200), learn: (Array.isArray(d.learn) ? d.learn : [d.learn]).map(x => str(x)).filter(x => world.recipes[x]).slice(0, 20), mcat: str(d.mcat, 20), rodPow: num(d.rodPow, 1, 0.2, 10), tx: num(d.tx, 0, 0, 999) | 0, ty: num(d.ty, 0, 0, 999) | 0, mon: world.monDefs[d.mon] ? d.mon : '', skinId: world.skins[d.skinId] ? d.skinId : '', box: (d.box || []).slice(0, 12).map(e => ({ id: str(e.id), n: num(e.n, 1, 1, 999), chance: num(e.chance, 1, 0, 1) })).filter(e => world.items[e.id]), boxGold: num(d.boxGold, 0, 0, 1e7), ranged: d.ranged ? 1 : 0, proj: ['arrow', 'fire', 'ice', 'bubble'].includes(d.proj) ? d.proj : 'fire', cd: num(d.cd, 0, 0, 3000), price: num(d.price, 10, 0, 1e7), rarity: ['common', 'uncommon', 'rare', 'epic', 'legendary'].includes(d.rarity) ? d.rarity : 'common', desc: str(d.desc, 200) };
         for (const x of sessions.values()) x.st = stats(x);
         sendDefs('items'); so.emit('created', { k: 'items', id }); break; }
       case 'npc': { const d = o.def || {}; const id = d.id && world.npcs[d.id] ? d.id : uid('np'); const qs = (d.quests || []).slice(0, 12).map((q, i) => cleanQuest(q, i, id));
@@ -1173,7 +1256,7 @@ io.on('connection', (so) => {
       case 'regen': { generate(world, num(o.seed, Date.now() & 0xffff)); mons.clear(); world.built = {}; world.crops = {}; world.regrow = []; world.claims = {}; world.ruins = []; sendDefs('claims'); io.emit('map', { W: world.W, H: world.H, ground: world.ground, deco: world.deco, meta: world.meta }); saveSoon(); break; }
       case 'resize': { const nW = num(o.W, world.W, 40, 400) | 0, nH = num(o.H, world.H, 40, 400) | 0; const g = new Array(nW * nH).fill(str(o.fill) && (BT[o.fill] || world.tileDefs[o.fill]) ? o.fill : 'water'), d = new Array(nW * nH).fill(''); const meta = {};
         for (let y = 0; y < Math.min(nH, world.H); y++) for (let x = 0; x < Math.min(nW, world.W); x++) { g[y * nW + x] = world.ground[y * world.W + x]; d[y * nW + x] = world.deco[y * world.W + x]; const m = world.meta[y * world.W + x]; if (m) meta[y * nW + x] = m; }
-        world.W = nW; world.H = nH; world.ground = g; world.deco = d; world.meta = meta; mons.clear(); io.emit('map', { W: nW, H: nH, ground: g, deco: d, meta }); saveSoon(); break; }
+        world.W = nW; world.H = nH; world.ground = g; world.deco = d; world.meta = meta; world.noExpand = 1; mons.clear(); io.emit('map', { W: nW, H: nH, ground: g, deco: d, meta }); saveSoon(); break; }
       case 'export': so.emit('exportData', JSON.stringify(Object.assign({}, world, { players: undefined }))); break;
       case 'import': { const w = JSON.parse(String(o.json || '{}')); if (!Array.isArray(w.ground) || !w.W) throw new Error('올바른 월드 파일이 아니에요'); const keepPlayers = world.players; world = Object.assign(defaultWorld(), w); world.players = Object.assign({}, w.players || {}, keepPlayers); for (const k of ['meta', 'tileDefs', 'objDefs', 'monDefs', 'items', 'npcs', 'spawns', 'zones', 'skills', 'skins', 'recipes', 'projects', 'claims', 'built', 'crops', 'market', 'eco', 'firsts', 'objOver', 'tileOver']) world[k] = world[k] || {}; for (const k of ['regrow', 'chron', 'ruins']) world[k] = world[k] || []; world.state = world.state || { threat: 20 }; world.state.inv = null; mons.clear(); normalizeWorld(world); saveNow(); io.emit('reload'); break; }
       case 'kick': { const t = [...sessions.values()].find(x => x.p.name === o.name); if (t) { const ts = io.sockets.sockets.get(t.sid); if (ts) { ts.emit('announce', { text: '운영자에 의해 연결이 끊겼습니다' }); ts.disconnect(); } } break; }

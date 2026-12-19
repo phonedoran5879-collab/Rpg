@@ -67,7 +67,7 @@ const ART = (() => {
       for (let k = 0; k < tot; k++) { let dx = X - pts[k][0], dy = Y - pts[k][1]; dx -= Math.round(dx / CW) * CW; dy -= Math.round(dy / CW) * CW; if (Math.abs(dx) > 9 || Math.abs(dy) > 9) continue; const d = Math.sqrt(dx * dx + dy * dy); if (d < d1) { d2 = d1; d1 = d; b = k; } else if (d < d2) d2 = d; }
       id[py * M2 + px] = b; ed[py * M2 + px] = d2 - d1 < thick ? 1 : 0; }
     for (let fy = 0; fy < N; fy++) for (let fx = 0; fx < N; fx++) { const q = (fy + PAD) * M2 + fx + PAD; fn(fx / K, fy / K, id[q], ed[q], (dx, dy) => ed[(fy + PAD + dy) * M2 + fx + PAD + dx], fx, fy); } }
-  const CELLT = { path: 1, stone: 1, lava: 1 };
+  const CELLT = { path: 1, stone: 1, lava: 1, grass: 1, grass2: 1, dirt: 1, sand: 1, snow: 1, swamp: 1, cave: 1 };
   // =============== 타일 ===============
   const TILE_FRAMES = { water: 4, deep: 4, lava: 4, swamp: 2, void: 2, bridge: 4 };
   function waterBase(x, deep, v, f) {
@@ -111,11 +111,46 @@ const ART = (() => {
     }
     return c;
   }
+  // ===== 이어지는 바닥 (4×4칸 = 128픽셀 하나로 그린 뒤 칸마다 잘라 씀 → 이음새·반복 없음) =====
+  const SUPERT = { grass: 1, grass2: 1, dirt: 1, sand: 1, snow: 1, swamp: 1, cave: 1 };
+  const superCache = {};
+  function superTile(id) { if (superCache[id]) return superCache[id];
+    const Z = 256, A = new Uint8ClampedArray(Z * Z * 4); const md = v => ((v % Z) + Z) % Z;
+    const put = (x, y, c) => { x = md(Math.round(x)); y = md(Math.round(y)); const [r, g, b] = rgbOf(c), i = (y * Z + x) * 4; A[i] = r; A[i + 1] = g; A[i + 2] = b; A[i + 3] = 255; };
+    const pn = (x, y, cell, sd) => { const n = Z / cell; const gx = x / cell, gy = y / cell, ix = Math.floor(gx), iy = Math.floor(gy), fx = gx - ix, fy = gy - iy; const h = (a, b) => hashi(((a % n) + n) % n, ((b % n) + n) % n, sd); const s1 = fx * fx * (3 - 2 * fx), s2 = fy * fy * (3 - 2 * fy); return (h(ix, iy) * (1 - s1) + h(ix + 1, iy) * s1) * (1 - s2) + (h(ix, iy + 1) * (1 - s1) + h(ix + 1, iy + 1) * s1) * s2; };
+    const fbm = (x, y, sd) => pn(x, y, 64, sd) * 0.4 + pn(x, y, 32, sd + 1) * 0.3 + pn(x, y, 16, sd + 2) * 0.2 + pn(x, y, 8, sd + 3) * 0.1;
+    const base = (L, amp, sd, off = 0) => { for (let y = 0; y < Z; y++) for (let x = 0; x < Z; x++) put(x, y, tn(L, 0.45 + off + (fbm(x, y, sd) - 0.5) * amp, x, y)); };
+    const H = (k, s2) => hashi(k, s2, 777);
+    const blades = (L, n, sd, hmin = 2, hmax = 5) => { for (let k = 0; k < n; k++) { const x = H(k, sd) * Z, y = H(k, sd + 1) * Z, hh = hmin + Math.floor(H(k, sd + 2) * (hmax - hmin + 1)), lean = Math.floor(H(k, sd + 3) * 3) - 1; const shade2 = fbm(x, y, sd + 9); put(x + 1, y + 1, L[1]); for (let t = 0; t < hh; t++) { const yy = y - t, xx = x + (t >= hh - 1 ? lean : 0); put(xx, yy, t === 0 ? L[2] : t === hh - 1 ? L[shade2 > 0.55 ? 6 : 5] : L[shade2 > 0.5 ? 4 : 3]); } } };
+    const pebble = (x, y, L) => { put(x, y, L[3]); put(x + 1, y, L[3]); put(x, y - 1, L[5]); put(x + 1, y + 1, L[1]); put(x + 2, y, L[2]); put(x, y + 1, L[2]); };
+    switch (id) {
+      case 'grass': { const L = P7('#5aa447'); base(L, 0.3, 11); blades(L, 2080, 21); blades(P7('#66b052'), 640, 31, 2, 3);
+        for (let k = 0; k < 40; k++) { const x = H(k, 41) * Z, y = H(k, 42) * Z, c = ['#ffffff', '#ffe25a', '#ff9ab8'][k % 3]; put(x, y, c); put(x - 1, y, c); put(x + 1, y, c); put(x, y - 1, c); put(x, y, '#ffd23a'); put(x, y + 1, L[1]); }
+        for (let k = 0; k < 24; k++) pebble(H(k, 51) * Z, H(k, 52) * Z, P7('#9aa0a8')); break; }
+      case 'grass2': { const L = P7('#3d8637'); base(L, 0.32, 12, -0.04); blades(L, 2800, 22, 3, 6); blades(P7('#4a9a40'), 800, 32);
+        for (let k = 0; k < 104; k++) { const x = H(k, 43) * Z, y = H(k, 44) * Z, c = ['#a8722a', '#c8902a', '#8a5a22'][k % 3]; put(x, y, c); put(x + 1, y, c); put(x, y + 1, P7(c)[1]); } break; }
+      case 'dirt': { const L = P7('#9a6b41'); base(L, 0.4, 13); for (let k = 0; k < 1600; k++) put(H(k, 61) * Z, H(k, 62) * Z, L[H(k, 63) < 0.5 ? 2 : 4]);
+        for (let k = 0; k < 88; k++) pebble(H(k, 64) * Z, H(k, 65) * Z, P7(k % 3 ? '#a88a6a' : '#8a9099'));
+        for (let k = 0; k < 24; k++) { let x = H(k, 66) * Z, y = H(k, 67) * Z; for (let j = 0; j < 10; j++) { put(x, y, L[0]); put(x, y - 1, L[5]); x += 1; y += H(k * 10 + j, 68) < 0.5 ? 1 : -1; } }
+        blades(P7('#6a9a3a'), 120, 69, 2, 3); break; }
+      case 'sand': { const L = P7('#e2cb8c'); base(L, 0.35, 14, 0.04); for (let k = 0; k < 2000; k++) put(H(k, 71) * Z, H(k, 72) * Z, L[H(k, 73) < 0.5 ? 2 : 5]);
+        for (let r = 0; r < 18; r++) { const y0 = r * 14 + 5; for (let x = 0; x < Z; x++) { const y = y0 + Math.sin(x / Z * Math.PI * 2 * 3 + r * 1.7) * 2.2 + Math.sin(x / Z * Math.PI * 2 * 5 + r) * 0.8; if (fbm(x, y, 74) < 0.38) continue; put(x, y, L[2]); put(x, y - 1, L[5]); } }
+        for (let k = 0; k < 20; k++) { const x = H(k, 75) * Z, y = H(k, 76) * Z; put(x, y, '#f8e0e8'); put(x + 1, y, '#f0c8d8'); put(x, y - 1, '#ffffff'); put(x + 1, y + 1, '#c8a0b0'); } for (let k = 0; k < 32; k++) pebble(H(k, 77) * Z, H(k, 78) * Z, P7('#b8a888')); break; }
+      case 'snow': { const L = P7('#e4ecf6'); base(L, 0.45, 15, 0.12); for (let y = 0; y < Z; y++) for (let x = 0; x < Z; x++) { const n = fbm(x, y, 81); if (n > 0.6 && fbm(x, y - 2, 81) <= 0.6) put(x, y, '#ffffff'); else if (n < 0.4 && fbm(x, y + 1, 81) >= 0.4) put(x, y, tn(L, 0.3, x, y)); }
+        for (let k = 0; k < 240; k++) put(H(k, 82) * Z, H(k, 83) * Z, '#ffffff'); for (let k = 0; k < 16; k++) { const x = H(k, 84) * Z, y = H(k, 85) * Z; put(x, y, '#6a4a2a'); put(x + 1, y + 1, '#6a4a2a'); put(x + 2, y + 1, '#8a6a4a'); } break; }
+      case 'swamp': { const L = P7('#4a5934'); base(L, 0.55, 16); const Wt = P7('#2e4234');
+        for (let y = 0; y < Z; y++) for (let x = 0; x < Z; x++) { const n = fbm(x, y, 91); if (n > 0.6) put(x, y, tn(Wt, 0.35 + (n - 0.6) * 0.6 + (fbm(x, y - 1, 91) <= 0.6 ? -0.15 : 0), x, y)); if (n > 0.6 && fbm(x, y + 1, 91) <= 0.6) put(x, y, L[1]); if (n > 0.62 && (x * 7 + y * 3) % 23 === 0) put(x, y, '#6a8a7a'); }
+        for (let k = 0; k < 40; k++) { const x = H(k, 92) * Z, y = H(k, 93) * Z; if (fbm(x, y, 91) > 0.62) { for (const [dx, dy] of [[0, 0], [1, 0], [-1, 0], [0, -1], [1, -1], [0, 1]]) put(x + dx, y + dy, '#4a9a3a'); put(x, y - 1, '#7ac85a'); put(x + 1, y, '#2e6a2a'); } }
+        blades(P7('#6a7a3a'), 480, 94, 3, 6); break; }
+      case 'cave': { const L = P7('#3a3240'); base(L, 0.6, 17); for (let k = 0; k < 72; k++) pebble(H(k, 101) * Z, H(k, 102) * Z, P7('#5a5060')); for (let k = 0; k < 32; k++) { let x = H(k, 103) * Z, y = H(k, 104) * Z; for (let j = 0; j < 12; j++) { put(x, y, L[0]); x += H(k * 12 + j, 105) < 0.5 ? 1 : 0; y += 1; } } break; }
+    }
+    const [c, x] = cv(Z, Z); x.putImageData(new ImageData(A, Z, Z), 0, 0); return (superCache[id] = c); }
+  const SB = 8; function superSlice(id, v) { const S0 = superTile(id); const [c, x] = cv(N, N); x.drawImage(S0, -(v % SB) * N, -Math.floor(v / SB) % SB * N); return c; }
   const VARS = 8, tileCache = {};
   function tile(id, v = 0, f = 0) {
-    const fr = TILE_FRAMES[id] || 1; f = ((f % fr) + fr) % fr; const VV = CELLT[id] ? CB * CB : VARS; v = ((v % VV) + VV) % VV;
+    const fr = TILE_FRAMES[id] || 1; f = ((f % fr) + fr) % fr; const VV = SUPERT[id] ? 64 : CELLT[id] ? CB * CB : VARS; v = ((v % VV) + VV) % VV;
     let a = tileCache[id]; if (!a) a = tileCache[id] = [];
-    if (!a[v]) a[v] = []; return a[v][f] || (a[v][f] = DHpass(makeTile(id, v, f), { sat: 0.08 }));
+    if (!a[v]) a[v] = []; return a[v][f] || (a[v][f] = SUPERT[id] ? superSlice(id, v) : DHpass(makeTile(id, v, f), { sat: 0.08 }));
   }
 
   // =============== 지형 경계 블렌딩 ===============
@@ -156,7 +191,7 @@ const ART = (() => {
 
   // =============== 오브젝트 ===============
   // 크기가 제각각이고, 아래 가운데가 타일 바닥 가운데에 오도록 그려요
-  const OBJ_FRAMES = { pot: 4, furnace: 4, alchemy: 2, torch: 4, campfire: 4, portal: 4, crystal: 2, lamp: 2, tree: 4, pine: 4, palm: 4, flag: 4, tallgrass: 2, monument: 2 };
+  const OBJ_FRAMES = { house: 4, house2: 4, house3: 4, inn: 4, pot: 4, furnace: 4, alchemy: 2, torch: 4, campfire: 4, portal: 4, crystal: 2, lamp: 2, tree: 4, pine: 4, palm: 4, flag: 4, tallgrass: 2, monument: 2 };
   const SHADOW = { tree: 0.62, pine: 0.48, palm: 0.5, dead: 0.4, rock: 0.45, bush: 0.42, statue: 0.4, well: 0.5, barrel: 0.35, crate: 0.42, chest: 0.4, storage: 0.42, stall: 0.55, monument: 0.4, anvil: 0.38, workbench: 0.45, cactus: 0.3, lamp: 0.2, sign: 0.25, grave: 0.32, crystal: 0.35, stump: 0.35, flag: 0.2, board: 0.4 };
   function canopy(x, cx, cy, R, base, seed) {
     blob(x, cx, cy + 2, R, R * 0.82, shade(base, -0.25), { dark: 0.35 });
@@ -235,7 +270,7 @@ const ART = (() => {
     return c;
   }
   const objCache = {};
-  function obj(id, f = 0) { const fr = OBJ_FRAMES[id] || 1; f = ((f % fr) + fr) % fr; const k = id + ':' + f; return objCache[k] || (objCache[k] = makeObj3(id, f) || makeObjDH(id, f) || DHpass(makeObj(id, f), { hard: 1, keepAlpha: id === 'portal' || id === 'campfire' })); }
+  function obj(id, f = 0) { const fr = OBJ_FRAMES[id] || 1; f = ((f % fr) + fr) % fr; const k = id + ':' + f; return objCache[k] || (objCache[k] = (['house', 'house2', 'house3', 'inn'].includes(id) ? makeHouse(id, f) : null) || makeObj3(id, f) || makeObjDH(id, f) || DHpass(makeObj(id, f), { hard: 1, keepAlpha: id === 'portal' || id === 'campfire' })); }
   const TALL = { tree: 1, pine: 1, palm: 1, dead: 1, statue: 1, lamp: 1, monument: 1, wwall: 1, swall: 1, stall: 1, flag: 1, portal: 1 };
 
   // =============== 사람형 캐릭터 ===============
@@ -946,6 +981,75 @@ const ART = (() => {
     return S.canvas(id === 'portal');
   }
   function yy0(v) { return v + 1; }
+  // ===== 집 (조각 엔진) — 지붕 기와 · 목조 골조 · 창문 불빛 · 굴뚝 연기 · 돌 기초 =====
+  function makeHouse(kind, f) {
+    const { ell, poly, U } = shp; const C = h => P7(h); const inn = kind === 'inn';
+    const TW = inn ? 288 : 224, TH = inn ? 300 : 240; const S = Sculpt(TW, TH);
+    const R = (x, y, w, h) => poly([[x, y], [x + w, y], [x + w, y + h], [x, y + h]]);
+    const st = { house: { roof: '#b8473a', wall: '#e8dcc0', beam: '#6b4426', sh: '#4a8a4a' }, house2: { roof: '#4a6aa8', wall: '#9aa0a8', beam: '#6b4426', sh: '#a84a3a' }, house3: { roof: '#d0a450', wall: '#9a6a3a', beam: '#6b4426', sh: '#4a6aa8' }, inn: { roof: '#8a4a7a', wall: '#ece0c4', beam: '#5a3a22', sh: '#3a7a5a' } }[kind];
+    const wallTop = inn ? 128 : 122, wallBot = TH - 14, x0 = 14, x1 = TW - 14, mid = TW / 2;
+    // 그림자 (바닥)
+    S.part(ell(mid, TH - 6, TW * 0.48, 7), C('#2a3a2a'), { R: 3, k: 0.2, v: -0.35, line: false, shadow: false });
+    // 돌 기초
+    S.part(R(x0 - 4, wallBot - 12, x1 - x0 + 8, 16), C('#7d838c'), { R: 3, tex: 'rock' });
+    for (let bx = x0 - 4, k = 0; bx < x1 + 4; bx += 12 + (k % 3) * 2, k++) S.line([[bx, wallBot - 12], [bx, wallBot + 3]], C('#5a606a')[1]); S.line([[x0 - 4, wallBot - 4], [x1 + 4, wallBot - 4]], C('#5a606a')[2]);
+    // 벽
+    const WL = C(st.wall), BM = C(st.beam);
+    if (kind === 'house2') { S.part(R(x0, wallTop, x1 - x0, wallBot - 12 - wallTop), C('#5a606a'), { R: 2, k: 0.2, line: false });
+      for (let r = 0, y = wallTop; y < wallBot - 12; r++, y += 9) { const off = r % 2 ? 9 : 0; for (let bx = x0 - off; bx < x1; bx += 18) { const a = Math.max(x0, bx + 1), b = Math.min(x1, bx + 17); if (b - a < 3) continue; S.part(R(a, y + 1, b - a, 7.5), C(['#9aa0a8', '#8a9099', '#a8aeb6'][(r * 5 + bx + 99) % 3]), { R: 2, tex: 'rock', line: false, shadow: false }); } } }
+    else if (kind === 'house3') { for (let y = wallTop, k = 0; y < wallBot - 12; y += 10, k++) { S.part(U(R(x0, y, x1 - x0, 10), ell(x0, y + 5, 5, 5), ell(x1, y + 5, 5, 5)), C(k % 2 ? '#8a5a2e' : '#9a6a3a'), { R: 4, tex: 'bark' }); S.part(ell(x0, y + 5, 4, 4), C('#d8b07a'), { R: 2, line: false }); S.part(ell(x1, y + 5, 4, 4), C('#c8a06a'), { R: 2, line: false }); } }
+    else { S.part(R(x0, wallTop, x1 - x0, wallBot - 12 - wallTop), WL, { R: 4, tex: 'cloth', g: 0.15 });
+      const posts = inn ? [x0, x0 + 64, mid - 4, x1 - 64 - 8, x1 - 8] : [x0, x0 + 52, x1 - 52 - 8, x1 - 8]; for (const px2 of posts) S.part(R(px2, wallTop, 8, wallBot - 12 - wallTop), BM, { R: 2, tex: 'bark' });
+      const beams = inn ? [wallTop, wallTop + 70, wallTop + 74] : [wallTop, wallTop + 44]; for (const by of beams) S.part(R(x0, by, x1 - x0, 6), BM, { R: 2, tex: 'bark' });
+      for (const [a, b, c2, d] of inn ? [[x0 + 8, wallTop + 6, x0 + 64, wallTop + 70], [x1 - 64, wallTop + 6, x1 - 8, wallTop + 70]] : [[x0 + 8, wallTop + 6, x0 + 52, wallTop + 44], [x1 - 52, wallTop + 6, x1 - 8, wallTop + 44]]) S.part(poly([[a, d - 3], [a + 4, d], [c2, b + 3], [c2 - 4, b]]), BM, { R: 2, tex: 'bark' }); }
+    // 처마 그림자
+    for (let y = wallTop; y < wallTop + 10; y++) for (let x = x0; x < x1; x++) S.darken(x, y, 0.42 * (1 - (y - wallTop) / 10));
+    // 창문
+    const glow = f % 2 ? '#ffe08a' : '#ffd060';
+    const win = (wx, wy, ww, wh) => { S.part(R(wx - 3, wy - 3, ww + 6, wh + 6), BM, { R: 2, tex: 'bark' }); S.part(R(wx, wy, ww, wh), C(glow), { R: 3, k: 0.2, v: 0.25, line: false });
+      S.part(R(wx + ww / 2 - 1.5, wy, 3, wh), BM, { R: 1, line: false }); S.part(R(wx, wy + wh / 2 - 1.5, ww, 3), BM, { R: 1, line: false }); S.line([[wx + 2, wy + 2], [wx + 5, wy + 2]], '#fff8d0'); S.line([[wx + 2, wy + 2], [wx + 2, wy + 6]], '#fff8d0');
+      for (const sx of [wx - 12, wx + ww + 3]) { S.part(R(sx, wy - 3, 9, wh + 6), C(st.sh), { R: 2, tex: 'bark' }); S.line([[sx + 2, wy + 2], [sx + 7, wy + 2]], C(st.sh)[1]); S.line([[sx + 2, wy + wh - 3], [sx + 7, wy + wh - 3]], C(st.sh)[1]); }
+      S.part(R(wx - 4, wy + wh + 3, ww + 8, 6), C('#7a4a28'), { R: 2, tex: 'bark' }); for (let k = 0; k < 5; k++) S.part(ell(wx - 1 + k * (ww + 2) / 4, wy + wh + 2, 2.6, 2.4), C(['#ff6a8a', '#ffd23a', '#ff9a3a', '#d88aff', '#ffffff'][k]), { R: 1.5, line: false }); };
+    const wy0 = wallTop + 18; const winW = 22, winH = 22;
+    if (inn) { for (const wx of [x0 + 26, x0 + 82, x1 - 108, x1 - 48]) { win(wx, wallTop + 14, winW, winH); } for (const wx of [x0 + 26, x1 - 48]) win(wx, wallTop + 92, winW, winH); }
+    else for (const wx of [x0 + 22, x1 - 22 - winW]) win(wx, wy0, winW, winH);
+    // 문
+    const dw = inn ? 40 : 30, dh = inn ? 56 : 52, dx0 = mid - dw / 2, dy0 = wallBot - 12 - dh;
+    S.part(U(R(dx0 - 4, dy0 + 6, dw + 8, dh - 6), ell(mid, dy0 + 6, dw / 2 + 4, 9)), BM, { R: 2, tex: 'bark' });
+    S.part(U(R(dx0, dy0 + 8, dw, dh - 8), ell(mid, dy0 + 8, dw / 2, 7)), C('#8a5a33'), { R: 3, tex: 'bark' }); for (let k = 1; k < (inn ? 4 : 3); k++) S.line([[dx0 + k * dw / (inn ? 4 : 3), dy0 + 3], [dx0 + k * dw / (inn ? 4 : 3), dy0 + dh]], C('#5a3a1e')[1]);
+    for (const hy of [dy0 + 14, dy0 + dh - 12]) S.part(R(dx0, hy, dw * 0.45, 3), C('#3a3e46'), { R: 1, k: 0.5 }); S.part(ell(dx0 + dw - 7, dy0 + dh / 2 + 6, 2.2, 2.2), C('#e8b838'), { R: 1.5, gloss: 1 });
+    if (inn) S.line([[mid, dy0 + 3], [mid, dy0 + dh]], C('#3a2416')[1]);
+    // 문 옆 등불
+    S.part(R(dx0 + dw + 8, dy0 + 4, 2, 6), C('#2a2d34'), { R: 1 }); S.part(U(R(dx0 + dw + 5, dy0 + 10, 8, 10)), C(glow), { R: 2, k: 0.1, v: 0.3 }); S.part(poly([[dx0 + dw + 4, dy0 + 10], [dx0 + dw + 9, dy0 + 6], [dx0 + dw + 14, dy0 + 10]]), C('#2a2d34'), { R: 1 });
+    // 계단
+    S.part(R(dx0 - 6, wallBot - 2, dw + 12, 8), C('#8a9099'), { R: 2, tex: 'rock' }); S.line([[dx0 - 6, wallBot + 2], [dx0 + dw + 6, wallBot + 2]], C('#5a606a')[2]);
+    // 여관 간판
+    if (inn) { S.part(R(mid + dw / 2 + 24, wallTop + 40, 3, 16), BM, { R: 1 }); S.part(R(mid + dw / 2 + 20, wallTop + 54, 34, 22), C('#8a5a33'), { R: 3, tex: 'bark' }); S.part(U(R(mid + dw / 2 + 29, wallTop + 59, 12, 13), ell(mid + dw / 2 + 35, wallTop + 59, 6, 2)), C('#e8b838'), { R: 2, gloss: 1 }); S.part(ell(mid + dw / 2 + 43, wallTop + 65, 3, 4), C('#e8b838'), { R: 1 }); S.part(ell(mid + dw / 2 + 35, wallTop + 59, 5.5, 2.5), C('#fff4e0'), { R: 1, line: false }); }
+    // 지붕
+    const RL = C(st.roof); const ry0 = inn ? 30 : 26, eave = wallTop + 6, ov = 8;
+    const front = poly([[x0 - ov, eave], [x1 + ov, eave], [x1 - 30, ry0], [x0 + 30, ry0]]);
+    S.part(front, RL, { R: 6, g: 0.25 });
+    // 기와 / 슬레이트 / 이엉
+    const roofPx = (x, y) => { const rowH = kind === 'house3' ? 6 : 9, r = Math.floor((y - ry0) / rowH), yy = (y - ry0) - r * rowH; const shW = kind === 'house2' ? 10 : 13; const off = r % 2 ? shW / 2 : 0; const sk = Math.floor((x + off) / shW), xx = (x + off) - sk * shW;
+      const var1 = (hashi(sk, r, 13) - 0.5) * 0.14; const t = (y - ry0) / (eave - ry0);
+      let v = 0.62 - t * 0.28 + var1; if (kind === 'house3') { v += (hashi(x, r, 9) < 0.3 ? -0.12 : 0) + (yy < 2 ? 0.1 : 0); if (yy >= rowH - 1) v -= 0.25; }
+      else { if (yy >= rowH - 2) v -= 0.3; else if (yy < 2) v += 0.12; if (xx === 0) v -= 0.18; if (kind === 'house2' && (xx - shW / 2) ** 2 / (shW * shW / 4) + (yy - rowH) ** 2 / (rowH * rowH) > 1.1) v -= 0.15; }
+      return tn(RL, v, x, y); };
+    const M = S.last; for (let y = M.y0; y < M.y0 + M.bh - 2; y++) for (let x = M.x0; x < M.x0 + M.bw - 2; x++) if (M.M[(y - M.y0 + 1) * M.bw + x - M.x0 + 1]) S.put(x, y, roofPx(x, y));
+    // 지붕 양옆 (경사면, 어둡게)
+    S.part(poly([[x0 - ov - 2, eave + 1], [x0 + 30, ry0], [x0 + 28, ry0 + 3], [x0 - ov + 2, eave + 1]]), RL, { R: 2, v: -0.18, line: false }); S.part(poly([[x1 + ov + 2, eave + 1], [x1 - 30, ry0], [x1 - 28, ry0 + 3], [x1 + ov - 2, eave + 1]]), RL, { R: 2, v: -0.28, line: false });
+    S.part(R(x0 - ov - 2, eave - 2, x1 - x0 + ov * 2 + 4, 5), C(st.beam), { R: 2, tex: 'bark' });
+    S.part(R(x0 + 28, ry0 - 4, x1 - x0 - 56, 6), RL, { R: 2, v: -0.12 }); for (let x = x0 + 30; x < x1 - 30; x += 8) S.px(x, ry0 - 4, RL[5]);
+    // 지붕창 (가운데)
+    if (kind !== 'house3') { const dwx = mid - 18, dwy = ry0 + 22; S.part(R(dwx, dwy + 10, 36, 30), C(st.wall), { R: 3, tex: 'cloth' }); S.part(R(dwx + 9, dwy + 16, 18, 16), C(glow), { R: 2, k: 0.1, v: 0.25 }); S.line([[mid, dwy + 16], [mid, dwy + 32]], C(st.beam)[1]); S.line([[dwx + 9, dwy + 24], [dwx + 27, dwy + 24]], C(st.beam)[1]);
+      S.part(poly([[dwx - 5, dwy + 12], [mid, dwy - 6], [dwx + 41, dwy + 12], [dwx + 36, dwy + 13], [mid, dwy - 1], [dwx, dwy + 13]]), RL, { R: 2, v: 0.05 }); S.part(poly([[dwx - 2, dwy + 12], [mid, dwy - 2], [dwx + 38, dwy + 12]]), RL, { R: 3, v: -0.05 }); }
+    // 굴뚝 + 연기
+    const chs = inn ? [x0 + 52, x1 - 72] : [x1 - 62]; for (const chx of chs) { const chy = ry0 - 14; S.part(R(chx, chy, 18, 42), C('#8a7a6a'), { R: 3, tex: 'rock' }); for (let y = chy + 6; y < chy + 40; y += 6) S.line([[chx, y], [chx + 18, y]], C('#5a5048')[2]); S.part(R(chx - 2, chy - 2, 22, 6), C('#6e747d'), { R: 2, tex: 'rock' });
+      for (let k = 0; k < 3; k++) { const p = ((f + k) % 4) / 4; S.part(ell(chx + 9 + Math.sin(p * 6 + k) * 3, chy - 8 - p * 18 - k * 4, 3 + p * 3, 2.6 + p * 2.4), C('#d8d8e4'), { R: 2, k: 0.3, v: 0.05 - p * 0.15, line: false, shadow: false }); } }
+    // 화분 · 나무통 (문 옆)
+    S.part(U(R(dx0 - 26, wallBot - 18, 14, 14), ell(dx0 - 19, wallBot - 18, 7, 2)), C('#8a5a33'), { R: 3, tex: 'bark' }); S.part(ell(dx0 - 19, wallBot - 24, 8, 6, { jag: 0.3, lobes: 7 }), C('#3f9a44'), { R: 3, tex: 'fur' }); for (const [px2, py2] of [[-23, -26], [-16, -27], [-19, -22]]) S.part(ell(dx0 + px2, wallBot + py2, 1.6, 1.6), C('#ff6a8a'), { R: 1, line: false });
+    return S.canvas(false);
+  }
   const monCache = {};
   function mon(id, fr) { const k = id + fr; return monCache[k] || (monCache[k] = makeMon(id, fr)); }
 
@@ -1090,5 +1194,5 @@ const ART = (() => {
       x.drawImage(im, cx + Math.floor((cw - im.width / K) / 2), cy + (ch - im.height / K), im.width / K, im.height / K); });
     return c;
   }
-  return { K, cv, kcv, lit, Q, hashi, shade, mix, outline, flip, tile, edge, PRI, DIRS, obj, human, mon, item, src, TALL, SHADOW, TILE_FRAMES, OBJ_FRAMES, NPC_LOOKS, LISTS, sheet, setBuiltins, disc, P, line, blob, VARS, CELLT, CB };
+  return { K, cv, kcv, lit, Q, hashi, shade, mix, outline, flip, tile, edge, PRI, DIRS, obj, human, mon, item, src, TALL, SHADOW, TILE_FRAMES, OBJ_FRAMES, NPC_LOOKS, LISTS, sheet, setBuiltins, disc, P, line, blob, VARS, CELLT, CB, SUPERT };
 })();
